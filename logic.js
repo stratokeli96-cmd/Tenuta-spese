@@ -556,14 +556,15 @@ function promptScontrino(categorie) {
     'Sei un lettore esperto di scontrini fiscali italiani. Leggi l\'immagine (o le immagini: sono pagine dello STESSO scontrino) e restituisci SOLO JSON.',
     'Regole:',
     '- "totale" è il TOTALE COMPLESSIVO stampato sullo scontrino (importo pagato), non la somma delle righe.',
-    '- Una riga per ogni prodotto acquistato. "prezzo" è l\'importo FINALE pagato per quella riga (quantità incluse, sconti già applicati).',
-    '- Gli sconti vanno applicati al prodotto a cui si riferiscono: NON restituire righe con importo negativo o a zero.',
+    '- Una riga per ogni prodotto acquistato. "prezzo" è l\'importo della riga PRIMA dello sconto (quantità incluse).',
+    '- "sconto": importo POSITIVO dello sconto o riduzione stampato sotto quel prodotto (0 se assente). NON restituire righe con importo negativo o a zero.',
+    '- "scontoComplessivo": somma di buoni, sconti fedeltà o riduzioni sull\'intero scontrino che non si riferiscono a un prodotto (0 se assenti).',
     '- Ignora intestazione, P.IVA, IVA, resto, metodo di pagamento, punti fedeltà.',
     '- "prodotto": nome leggibile e normalizzato in italiano (espandi le abbreviazioni ovvie, niente codici).',
     '- "categoria": scegli ESATTAMENTE una tra: ' + categorie.join(', ') + '.',
     '- "data" nel formato YYYY-MM-DD. Se un dato non è leggibile lascia stringa vuota o ometti il campo; non inventare.',
     '- Prezzi come numeri con il punto decimale.',
-    'Forma della risposta: {"negozio": "", "localita": "", "data": "", "totale": 0, "righe": [{"prodotto": "", "categoria": "", "prezzo": 0}]}'
+    'Forma della risposta: {"negozio": "", "localita": "", "data": "", "totale": 0, "scontoComplessivo": 0, "righe": [{"prodotto": "", "categoria": "", "prezzo": 0, "sconto": 0}]}'
   ].join('\n');
 }
 
@@ -589,20 +590,44 @@ function normalizzaRispostaIA(raw, categorie, servizio) {
   out.data = parseDataBanca(o.data);
   const cat = c => categorie.includes(c) ? c : (categorie.includes(CATEGORIA_FALLBACK) ? CATEGORIA_FALLBACK : categorie[0]);
   let scartate = 0;
+  const sc = parseImportoBanca(o.scontoComplessivo);
+  out.scontoComplessivo = Number.isFinite(sc) && sc > 0 ? round2(sc) : 0;
+  // Sconto di riga valido solo se positivo e minore del prezzo lordo; altrimenti ignorato con avviso.
+  const applicaSconto = (riga, valore, etichetta) => {
+    if (!Number.isFinite(valore) || valore <= 0 || valore >= riga.prezzoLordo) {
+      out.avvisi.push('Sconto non valido ignorato (' + etichetta + ').');
+      return;
+    }
+    riga.sconto = round2(riga.sconto + valore);
+    riga.prezzo = round2(riga.prezzoLordo - riga.sconto);
+  };
   (Array.isArray(o.righe) ? o.righe : []).forEach(r => {
     if (!r || typeof r !== 'object') { scartate++; return; }
     const prodotto = _str(r.prodotto).replace(/\s+/g, ' ').trim().slice(0, 80);
     const prezzo = round2(parseImportoBanca(r.prezzo));
+    if (Number.isFinite(prezzo) && prezzo < 0) {
+      // Riga negativa: sconto del prodotto sopra, o sconto complessivo se non c'è.
+      const prec = out.righe[out.righe.length - 1];
+      if (prec) applicaSconto(prec, -prezzo, prec.prodotto);
+      else out.scontoComplessivo = round2(out.scontoComplessivo - prezzo);
+      return;
+    }
     if (!prodotto || !Number.isFinite(prezzo) || prezzo <= 0) { scartate++; return; }
-    out.righe.push({ prodotto, categoria: cat(_str(r.categoria)), prezzo });
+    const riga = { prodotto, categoria: cat(_str(r.categoria)), prezzo, prezzoLordo: prezzo, sconto: 0 };
+    out.righe.push(riga);
+    const raw = r.sconto;
+    if (raw !== undefined && raw !== null && _str(raw).trim() !== '' && parseImportoBanca(raw) !== 0) {
+      applicaSconto(riga, parseImportoBanca(raw), prodotto);
+    }
   });
   out.totale = round2(out.righe.reduce((a, r) => a + r.prezzo, 0));
   const tr = parseImportoBanca(o.totale);
   out.totaleRiportato = Number.isFinite(tr) && tr > 0 ? round2(tr) : null;
   if (!out.righe.length) out.errori.push(nome + ' non ha trovato prodotti nello scontrino.');
   if (scartate) out.avvisi.push(scartate + ' righe scartate (importo non valido o nome mancante).');
-  if (out.totaleRiportato !== null && Math.abs(out.totale - out.totaleRiportato) > 0.01) {
-    out.avvisi.push('La somma delle righe (' + out.totale.toFixed(2) + ' €) non coincide col totale letto (' + out.totaleRiportato.toFixed(2) + ' €).');
+  const attesa = sommaAttesaLettura(out);
+  if (out.totaleRiportato !== null && Math.abs(attesa - out.totaleRiportato) > 0.01) {
+    out.avvisi.push('La somma delle righe (' + attesa.toFixed(2) + ' €) non coincide col totale letto (' + out.totaleRiportato.toFixed(2) + ' €).');
   }
   return out;
 }

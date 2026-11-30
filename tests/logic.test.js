@@ -331,11 +331,56 @@ test('normalizzaRispostaIA: righe valide, categoria ignota -> Altro, scarti e av
   ] }) + '\n```';
   const r = L.normalizzaRispostaIA(raw, CATS, 'Groq');
   assert.equal(r.data, '2026-11-03');
-  assert.deepEqual(r.righe.map(x => [x.prodotto, x.categoria, x.prezzo]), [['Mele Golden', 'Ortofrutta', 2.5], ['Latte', 'Altro', 1.49]]);
-  assert.equal(r.totale, 3.99);
+  assert.deepEqual(r.righe.map(x => [x.prodotto, x.categoria, x.prezzo]), [['Mele Golden', 'Ortofrutta', 2.5], ['Latte', 'Altro', 0.99]]);
+  assert.equal(r.totale, 3.49);                      // la riga "Sconto" −0.5 sotto Latte è il suo sconto
   assert.equal(r.totaleRiportato, 10.5);
-  assert.equal(r.avvisi.length, 2);                  // 3 scartate + totale che non torna
+  assert.equal(r.avvisi.length, 2);                  // 2 scartate + totale che non torna
   assert.equal(r.errori.length, 0);
+});
+
+test('normalizzaRispostaIA: sconto di riga', () => {
+  const r = L.normalizzaRispostaIA({ totale: 0.99, righe: [{ prodotto: 'Latte', prezzo: 1.49, sconto: '0,50' }] }, CATS, 'Groq');
+  assert.equal(r.righe[0].prezzo, 0.99);
+  assert.equal(r.righe[0].prezzoLordo, 1.49);
+  assert.equal(r.righe[0].sconto, 0.5);
+  assert.equal(r.totale, 0.99);
+  assert.equal(r.avvisi.length, 0);
+});
+
+test('normalizzaRispostaIA: sconto >= lordo o non valido ignorato con avviso', () => {
+  const r = L.normalizzaRispostaIA({ righe: [
+    { prodotto: 'A', prezzo: 1.49, sconto: 2 },
+    { prodotto: 'B', prezzo: 3, sconto: -1 },
+    { prodotto: 'C', prezzo: 3, sconto: 'abc' }
+  ] }, CATS, 'Groq');
+  assert.deepEqual(r.righe.map(x => [x.prezzo, x.sconto]), [[1.49, 0], [3, 0], [3, 0]]);
+  assert.equal(r.avvisi.length, 3);
+});
+
+test('normalizzaRispostaIA: scontoComplessivo e totale coerente', () => {
+  const r = L.normalizzaRispostaIA({ totale: 4, scontoComplessivo: 1, righe: [{ prodotto: 'A', prezzo: 3 }, { prodotto: 'B', prezzo: 2 }] }, CATS, 'Groq');
+  assert.equal(r.scontoComplessivo, 1);
+  assert.equal(r.avvisi.length, 0);
+  assert.equal(L.sommaAttesaLettura(r), 4);
+});
+
+test('normalizzaRispostaIA: riga negativa come prima riga -> scontoComplessivo', () => {
+  const r = L.normalizzaRispostaIA({ totale: 4, righe: [{ prodotto: 'Buono', prezzo: -1 }, { prodotto: 'A', prezzo: 5 }] }, CATS, 'Groq');
+  assert.equal(r.scontoComplessivo, 1);
+  assert.equal(r.righe.length, 1);
+  assert.equal(r.avvisi.length, 0);
+});
+
+test('normalizzaRispostaIA: scontoComplessivo oltre la somma -> mai negativo, avviso', () => {
+  const r = L.normalizzaRispostaIA({ totale: 2, scontoComplessivo: 9, righe: [{ prodotto: 'A', prezzo: 3 }] }, CATS, 'Groq');
+  assert.equal(L.sommaAttesaLettura(r), 0);
+  assert.equal(r.avvisi.length, 1);
+});
+
+test('promptScontrino: chiede lordo, sconto e scontoComplessivo', () => {
+  const p = L.promptScontrino(CATS);
+  assert.match(p, /"sconto"/);
+  assert.match(p, /"scontoComplessivo"/);
 });
 
 test('normalizzaRispostaIA: input non valido -> errori, mai eccezioni', () => {
