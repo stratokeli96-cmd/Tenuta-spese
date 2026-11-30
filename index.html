@@ -2091,7 +2091,7 @@ table.data tbody tr { transition: background var(--t-fast); }
    in sw.js: serve a verificare da Impostazioni se il telefono ha
    scaricato l'ultima versione pubblicata.
    ============================================================ */
-const APP_VERSION = '2026.11.24a';
+const APP_VERSION = '2026.11.30a';
 const APP_BUILD_NOTE = 'Scontrini: lettura con Groq (gratuito, modello scelto da solo), OCR del telefono solo se Groq non risponde';
 
 /* ============================================================
@@ -3430,6 +3430,7 @@ const CATEGORIE_ALIMENTARI = [
 ];
 
 let ocrText = '';
+let ocrScontoComplessivo = 0;   // sconti/buoni sull'intero scontrino (non legati a una riga)
 let ocrTotaleRiportato = null;   // totale letto sullo scontrino, per il controllo pre-salvataggio
 
 function renderScontrino() {
@@ -3481,6 +3482,7 @@ document.getElementById('btn-reset-scontrino').addEventListener('click', () => {
   aggiornaTotaleScontrino();
   ocrText = '';
   ocrTotaleRiportato = null;
+  ocrScontoComplessivo = 0;
   document.getElementById('ocr-alerts').innerHTML = '';
   document.getElementById('ocr-raw').textContent = '';
   document.getElementById('ocr-raw-wrap').style.display = 'none';
@@ -3709,6 +3711,7 @@ async function gestisciFileOCR(file) {
     }
 
     ocrTotaleRiportato = parsed.totaleRiportato;
+    ocrScontoComplessivo = parsed.scontoComplessivo || 0;
     ocrProgressFill.style.width = '100%';
     ocrStatus.textContent = 'Estrazione campi…';
 
@@ -3720,7 +3723,7 @@ async function gestisciFileOCR(file) {
       d.textContent = testo;
       alertBox.prepend(d);
     };
-    if (fonte !== 'ocr') avvisoInCima('info', notaIA);
+    if (fonte !== 'ocr') avvisoInCima('info', notaIA + (parsed.scontoComplessivo > 0 ? ' Sconto complessivo sullo scontrino: ' + fmt(parsed.scontoComplessivo) + '.' : ''));
     else if (motivo) avvisoInCima('warning', motivo + ': uso l\'OCR locale.');
     // Controllo del totale sempre in cima: è l'ultima difesa contro prezzi letti male.
     // Per l'OCR parsed.totale è il totale stampato: si confronta la somma delle righe (meno sconti).
@@ -4831,11 +4834,12 @@ document.getElementById('btn-salva-scontrino').addEventListener('click', () => {
   // se non torna si mostra il delta e si chiede conferma esplicita, mai un
   // salvataggio silenzioso di dati incoerenti.
   if (ocrTotaleRiportato !== null) {
-    const delta = round2(totale - ocrTotaleRiportato);
+    const delta = round2(totale - ocrScontoComplessivo - ocrTotaleRiportato);
     if (Math.abs(delta) > 0.01) {
       const ok = confirm(
         'Il totale non torna.\n\n' +
         'Somma prodotti: ' + totale.toFixed(2) + ' \u20ac\n' +
+        (ocrScontoComplessivo > 0 ? 'Sconto complessivo: −' + ocrScontoComplessivo.toFixed(2) + ' \u20ac\n' : '') +
         'Totale sullo scontrino: ' + ocrTotaleRiportato.toFixed(2) + ' \u20ac\n' +
         'Differenza: ' + (delta > 0 ? '+' : '') + delta.toFixed(2) + ' \u20ac\n\n' +
         'Correggi le voci a mano, oppure premi OK per registrare comunque.'
