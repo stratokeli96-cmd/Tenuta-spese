@@ -2091,7 +2091,7 @@ table.data tbody tr { transition: background var(--t-fast); }
    in sw.js: serve a verificare da Impostazioni se il telefono ha
    scaricato l'ultima versione pubblicata.
    ============================================================ */
-const APP_VERSION = '2026.11.30a';
+const APP_VERSION = '2026.11.30b';
 const APP_BUILD_NOTE = 'Scontrini: lettura con Groq (gratuito, modello scelto da solo), OCR del telefono solo se Groq non risponde';
 
 /* ============================================================
@@ -3723,7 +3723,7 @@ async function gestisciFileOCR(file) {
       d.textContent = testo;
       alertBox.prepend(d);
     };
-    if (fonte !== 'ocr') avvisoInCima('info', notaIA + (parsed.scontoComplessivo > 0 ? ' Sconto complessivo sullo scontrino: ' + fmt(parsed.scontoComplessivo) + '.' : ''));
+    if (fonte !== 'ocr') avvisoInCima('info', notaIA + (parsed.scontoRipartito > 0 ? ' Sconto complessivo ' + fmt(parsed.scontoRipartito) + ' già ripartito sui prezzi.' : ''));
     else if (motivo) avvisoInCima('warning', motivo + ': uso l\'OCR locale.');
     // Controllo del totale sempre in cima: è l'ultima difesa contro prezzi letti male.
     // Per l'OCR parsed.totale è il totale stampato: si confronta la somma delle righe (meno sconti).

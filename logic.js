@@ -573,7 +573,7 @@ function promptScontrino(categorie) {
  * validata dello scontrino. `servizio` compare nei messaggi (es. "Groq").
  */
 function normalizzaRispostaIA(raw, categorie, servizio) {
-  const out = { negozio: '', localita: '', data: '', righe: [], totale: 0, totaleRiportato: null, avvisi: [], errori: [] };
+  const out = { negozio: '', localita: '', data: '', righe: [], totale: 0, totaleRiportato: null, scontoComplessivo: 0, scontoRipartito: 0, avvisi: [], errori: [] };
   const nome = _str(servizio) || 'IA';
   let o = raw;
   if (typeof raw === 'string') {
@@ -620,6 +620,21 @@ function normalizzaRispostaIA(raw, categorie, servizio) {
       applicaSconto(riga, parseImportoBanca(raw), prodotto);
     }
   });
+  // Sconto complessivo (buoni, sconto fedeltà…): ripartito in proporzione sulle righe, così ogni
+  // prezzo è già scontato e il totale è la sola somma dei prezzi. Se supera la somma resta a parte.
+  const sommaNetti = round2(out.righe.reduce((a, r) => a + r.prezzo, 0));
+  if (out.scontoComplessivo > 0 && out.scontoComplessivo < sommaNetti) {
+    let resto = out.scontoComplessivo;
+    out.righe.forEach((r, i) => {
+      const quota = i === out.righe.length - 1 ? resto : round2(out.scontoComplessivo * r.prezzo / sommaNetti);
+      const q = Math.max(0, Math.min(quota, round2(r.prezzo - 0.01)));
+      r.sconto = round2(r.sconto + q);
+      r.prezzo = round2(r.prezzo - q);
+      resto = round2(resto - q);
+    });
+    out.scontoRipartito = out.scontoComplessivo;
+    out.scontoComplessivo = round2(resto);
+  }
   out.totale = round2(out.righe.reduce((a, r) => a + r.prezzo, 0));
   const tr = parseImportoBanca(o.totale);
   out.totaleRiportato = Number.isFinite(tr) && tr > 0 ? round2(tr) : null;

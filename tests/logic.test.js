@@ -359,14 +359,18 @@ test('normalizzaRispostaIA: sconto >= lordo o non valido ignorato con avviso', (
 
 test('normalizzaRispostaIA: scontoComplessivo e totale coerente', () => {
   const r = L.normalizzaRispostaIA({ totale: 4, scontoComplessivo: 1, righe: [{ prodotto: 'A', prezzo: 3 }, { prodotto: 'B', prezzo: 2 }] }, CATS, 'Groq');
-  assert.equal(r.scontoComplessivo, 1);
+  assert.equal(r.scontoRipartito, 1);
+  assert.equal(r.scontoComplessivo, 0);
+  assert.equal(r.totale, 4);                         // prezzi già scontati: il totale è la loro somma
+  assert.equal(L.round2(r.righe.reduce((a, x) => a + x.prezzo, 0)), 4);
+  assert.deepEqual(r.righe.map(x => x.prezzo), [2.4, 1.6]);
   assert.equal(r.avvisi.length, 0);
-  assert.equal(L.sommaAttesaLettura(r), 4);
 });
 
-test('normalizzaRispostaIA: riga negativa come prima riga -> scontoComplessivo', () => {
+test('normalizzaRispostaIA: riga negativa come prima riga -> sconto complessivo ripartito', () => {
   const r = L.normalizzaRispostaIA({ totale: 4, righe: [{ prodotto: 'Buono', prezzo: -1 }, { prodotto: 'A', prezzo: 5 }] }, CATS, 'Groq');
-  assert.equal(r.scontoComplessivo, 1);
+  assert.equal(r.scontoRipartito, 1);
+  assert.equal(r.righe[0].prezzo, 4);
   assert.equal(r.righe.length, 1);
   assert.equal(r.avvisi.length, 0);
 });
