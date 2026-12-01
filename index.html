@@ -1436,6 +1436,7 @@ table.data tbody tr { transition: background var(--t-fast); }
     <!-- ====== VIEW: DASHBOARD ====== -->
     <section class="view active" id="view-dashboard">
       <div id="backup-reminder" class="alert warning" style="display:none; margin-bottom: var(--sp-md);" role="status"></div>
+      <div class="ricorrenti-banner" style="display:none;"></div>
       <div class="page-header">
         <div>
           <h1 class="page-title">Dashboard</h1>
@@ -1600,6 +1601,7 @@ table.data tbody tr { transition: background var(--t-fast); }
 
     <!-- ====== VIEW: STORICO ====== -->
     <section class="view" id="view-storico">
+      <div class="ricorrenti-banner" style="display:none;"></div>
       <div class="page-header">
         <div>
           <h1 class="page-title">Storico transazioni</h1>
@@ -1809,6 +1811,22 @@ table.data tbody tr { transition: background var(--t-fast); }
       </div>
 
       <div class="widget" style="margin-bottom: var(--sp-lg);">
+        <div class="section-title">Spese ricorrenti</div>
+        <p style="color: var(--text-muted); font-size: 12px; margin-bottom: 10px;">Le spese fisse che tornano ogni mese (utenze, abbonamenti). Non si registrano da sole: quando vuoi, un tocco su “Aggiungi le ricorrenti del mese” le inserisce tutte.</p>
+        <div id="ricorrenti-lista"></div>
+        <div class="form-row" style="grid-template-columns: 2fr 1fr; gap: 8px; margin-top: 10px;">
+          <div class="form-group"><label class="form-label">Descrizione</label><input type="text" id="ric-desc" placeholder="Es. Bolletta gas" /></div>
+          <div class="form-group"><label class="form-label">Importo €</label><input type="number" inputmode="decimal" step="0.01" min="0" id="ric-importo" /></div>
+        </div>
+        <div class="form-row" style="grid-template-columns: 1fr 1fr 90px; gap: 8px;">
+          <div class="form-group"><label class="form-label">Macro</label><select id="ric-macro"></select></div>
+          <div class="form-group"><label class="form-label">Voce</label><select id="ric-voce"></select></div>
+          <div class="form-group"><label class="form-label">Giorno</label><input type="number" min="1" max="31" step="1" id="ric-giorno" value="1" /></div>
+        </div>
+        <button class="btn btn-secondary" id="btn-ric-add" style="margin-top: 8px;">+ Aggiungi ricorrente</button>
+      </div>
+
+      <div class="widget" style="margin-bottom: var(--sp-lg);">
         <div class="section-title">Suggerimento dallo storico</div>
         <p style="color: var(--text-muted); font-size: 12px; margin-bottom: 10px;">Calcola quanto spendi in media ogni mese per ogni voce (dai mesi chiusi) e mostra i budget che ne deriverebbero. È solo un'anteprima: i tuoi budget cambiano soltanto se poi premi “Applica suggerimento”.</p>
         <button class="btn btn-secondary" id="btn-suggerimento">Calcola Costo Medio Spese</button>
@@ -1934,28 +1952,33 @@ table.data tbody tr { transition: background var(--t-fast); }
 <div class="modal-backdrop" id="modal-quickadd" role="dialog" aria-modal="true">
   <div class="modal">
     <h3>Nuova spesa</h3>
-    <p style="color: var(--text-muted); font-size: 12px; margin-bottom: var(--sp-md);">
-      Inserisci l'importo e assegna subito la categoria. Il movimento viene registrato nel mese in corso.
-    </p>
 
     <div class="quick-add">
       <div class="quick-amount-wrap">
         <span class="euro">€</span>
-        <input type="number" step="0.01" min="0" id="qa-importo" placeholder="0.00" autocomplete="off" />
+        <input type="number" inputmode="decimal" step="0.01" min="0" id="qa-importo" placeholder="0.00" autocomplete="off" />
       </div>
 
-      <div class="segmented" id="qa-macro">
-        <button data-macro="needs"><span class="dot" style="background: var(--needs);"></span>Needs</button>
-        <button data-macro="wants"><span class="dot" style="background: var(--wants);"></span>Wants</button>
-        <button data-macro="savings"><span class="dot" style="background: var(--savings);"></span>Savings</button>
+      <div id="qa-rapido">
+        <label class="form-label" style="margin-bottom: 8px; display: block;">Tocca una voce per registrare</label>
+        <div class="voci-chips" id="qa-freq"></div>
+        <button class="btn btn-ghost" id="qa-altre" style="margin-top: 8px;">Altre voci…</button>
       </div>
 
-      <div>
-        <label class="form-label" style="margin-bottom: 8px; display: block;">Voce</label>
-        <div class="voci-chips" id="qa-voci"></div>
+      <div id="qa-avanzato" style="display:none; gap: var(--sp-md); flex-direction: column;">
+        <div class="segmented" id="qa-macro">
+          <button data-macro="needs"><span class="dot" style="background: var(--needs);"></span>Needs</button>
+          <button data-macro="wants"><span class="dot" style="background: var(--wants);"></span>Wants</button>
+          <button data-macro="savings"><span class="dot" style="background: var(--savings);"></span>Savings</button>
+        </div>
+        <div>
+          <label class="form-label" style="margin-bottom: 8px; display: block;">Voce</label>
+          <div class="voci-chips" id="qa-voci"></div>
+        </div>
       </div>
 
-      <div class="field-row">
+      <button class="btn btn-ghost" id="qa-dettagli-toggle" style="align-self:flex-start;">Data e nota</button>
+      <div class="field-row" id="qa-dettagli" style="display:none;">
         <div class="form-group">
           <label class="form-label">Data</label>
           <input type="date" id="qa-data" />
@@ -1968,7 +1991,7 @@ table.data tbody tr { transition: background var(--t-fast); }
 
       <div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: var(--sp-sm);">
         <button class="btn btn-secondary" id="qa-cancel">Annulla</button>
-        <button class="btn btn-primary" id="qa-save">Registra</button>
+        <button class="btn btn-primary" id="qa-save" style="display:none;">Registra</button>
       </div>
     </div>
   </div>
@@ -2097,7 +2120,7 @@ table.data tbody tr { transition: background var(--t-fast); }
    in sw.js: serve a verificare da Impostazioni se il telefono ha
    scaricato l'ultima versione pubblicata.
    ============================================================ */
-const APP_VERSION = '2026.12.01f';
+const APP_VERSION = '2026.12.02a';
 const APP_BUILD_NOTE = 'Scontrini: lettura con Groq (gratuito, modello scelto da solo), OCR del telefono solo se Groq non risponde';
 
 /* ============================================================
@@ -2260,16 +2283,21 @@ function hslToHex(h, s, l) {
 /* ============================================================
    TOAST
    ============================================================ */
-function toast(msg, kind = 'info', ms = 3000) {
+function toast(msg, kind = 'info', ms = 3000, azione) {
   const host = document.getElementById('toast-host');
   const el = document.createElement('div');
   el.className = 'toast ' + kind;
-  el.textContent = msg;
+  const testo = document.createElement('span'); testo.textContent = msg; el.appendChild(testo);
+  const chiudi = () => { el.classList.add('leaving'); setTimeout(() => el.remove(), 220); };
+  if (azione && azione.fn) {
+    const b = document.createElement('button');
+    b.className = 'btn btn-ghost'; b.textContent = azione.testo || 'Annulla';
+    b.style.cssText = 'margin-left:12px; padding:4px 10px; min-height:0;';
+    b.addEventListener('click', () => { azione.fn(); chiudi(); });
+    el.appendChild(b);
+  }
   host.appendChild(el);
-  setTimeout(() => {
-    el.classList.add('leaving');
-    setTimeout(() => el.remove(), 220);
-  }, ms);
+  setTimeout(chiudi, ms);
 }
 
 /* ============================================================
@@ -2401,6 +2429,10 @@ function apriQuickAdd(preset) {
   document.getElementById('qa-importo').value = '';
   document.getElementById('qa-desc').value = '';
   document.getElementById('qa-data').value = oggi();
+  document.getElementById('qa-dettagli').style.display = 'none';
+  const avanzato = !!preset?.voce;
+  impostaQuickAddAvanzato(avanzato);
+  renderQuickAddFrequenti();
   renderQuickAddMacro();
   renderQuickAddVoci();
   document.getElementById('modal-quickadd').classList.add('active');
@@ -2409,6 +2441,26 @@ function apriQuickAdd(preset) {
 function chiudiQuickAdd() {
   document.getElementById('modal-quickadd').classList.remove('active');
 }
+function impostaQuickAddAvanzato(on) {
+  document.getElementById('qa-rapido').style.display = on ? 'none' : '';
+  const av = document.getElementById('qa-avanzato'); av.style.display = on ? 'flex' : 'none';
+  document.getElementById('qa-save').style.display = on ? '' : 'none';
+}
+function renderQuickAddFrequenti() {
+  const wrap = document.getElementById('qa-freq');
+  wrap.innerHTML = vociFrequenti(stato, 6).map(f => {
+    const voce = stato.macros[f.macro].voci.find(v => v.id === f.voce);
+    return `<button class="voci-chip" data-macro="${escapeHtml(f.macro)}" data-voce="${escapeHtml(f.voce)}"><span class="dot" style="display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; background:${MACRO_COLOR[f.macro]};"></span>${escapeHtml(voce ? voce.nome : f.voce)}</button>`;
+  }).join('');
+  wrap.querySelectorAll('.voci-chip').forEach(c => c.addEventListener('click', () => {
+    qaState.macro = c.dataset.macro; qaState.voce = c.dataset.voce;
+    salvaQuickAdd();
+  }));
+}
+document.getElementById('qa-altre').addEventListener('click', () => { impostaQuickAddAvanzato(true); renderQuickAddMacro(); renderQuickAddVoci(); });
+document.getElementById('qa-dettagli-toggle').addEventListener('click', () => {
+  const d = document.getElementById('qa-dettagli'); d.style.display = d.style.display === 'none' ? '' : 'none';
+});
 
 function renderQuickAddMacro() {
   document.querySelectorAll('#qa-macro button').forEach(b => {
@@ -2447,7 +2499,9 @@ document.querySelectorAll('#qa-macro button').forEach(b => {
   });
 });
 
-document.getElementById('qa-save').addEventListener('click', () => {
+document.getElementById('qa-save').addEventListener('click', () => salvaQuickAdd());
+
+function salvaQuickAdd() {
   const importo = parseFloat(document.getElementById('qa-importo').value);
   const data = document.getElementById('qa-data').value;
   const desc = document.getElementById('qa-desc').value.trim();
@@ -2468,10 +2522,10 @@ document.getElementById('qa-save').addEventListener('click', () => {
     return;
   }
   registraMovimentoQuickAdd(importo, data, desc);
-});
+}
 
 function registraMovimentoQuickAdd(importo, data, desc) {
-  stato.movimenti.push({
+  const mov = {
     id: uid(),
     data,
     macro: qaState.macro,
@@ -2479,11 +2533,24 @@ function registraMovimentoQuickAdd(importo, data, desc) {
     importo: round2(importo),
     descrizione: desc,
     origine: 'manuale'
-  });
+  };
+  stato.movimenti.push(mov);
+  const k = mov.macro + '/' + mov.voce;
+  stato.usoVoci[k] = (stato.usoVoci[k] || 0) + 1;
   salvaStato();
-  toast('Spesa registrata: ' + fmt(importo), 'success');
   chiudiQuickAdd();
-  // refresh vista corrente
+  const voce = stato.macros[mov.macro].voci.find(v => v.id === mov.voce);
+  toast('Registrata: ' + fmt(importo) + (voce ? ' · ' + voce.nome : ''), 'success', 5000, {
+    testo: 'Annulla',
+    fn: () => {
+      stato.movimenti = stato.movimenti.filter(x => x.id !== mov.id);
+      if ((stato.usoVoci[k] || 0) <= 1) delete stato.usoVoci[k]; else stato.usoVoci[k]--;
+      salvaStato();
+      const attiva = document.querySelector('.nav-item.active')?.dataset.view;
+      (VIEW_RENDERERS[attiva] || renderDashboard)();
+      renderDashboard();
+    }
+  });
   const activeView = document.querySelector('.nav-item.active')?.dataset.view;
   const fn = VIEW_RENDERERS[activeView];
   if (fn) fn();
@@ -2783,6 +2850,7 @@ function animaNumero(el, valore, formato, ms = 550) {
 }
 
 function renderDashboard() {
+  renderBannerRicorrenti();
   document.getElementById('current-month-label').textContent = stato.meseCorrente;
   document.getElementById('reddito-display').textContent = fmtRound(redditoTotale(stato));
   renderEntrateExtra();
@@ -4870,6 +4938,7 @@ document.getElementById('btn-reset-scontrino').addEventListener('click', () => {
    STORICO TRANSAZIONI
    ============================================================ */
 function renderStorico() {
+  renderBannerRicorrenti();
   popolaFiltroVoci();
   applicaFiltri();
 }
@@ -5526,6 +5595,7 @@ function renderImpostazioni() {
 
   renderEditorMacro();
   renderEditorVoci();
+  renderRicorrentiEditor();
 }
 
 /* ---------- Budget a percentuali (macro e voci) ---------- */
@@ -5671,6 +5741,61 @@ function renderEditorVoci() {
     salvaStato();
     toast('Nomi salvati.', 'success');
   }));
+}
+
+/* ---------- Spese ricorrenti ---------- */
+function renderRicorrentiEditor() {
+  const lista = document.getElementById('ricorrenti-lista');
+  const nomeVoce = r => { const v = (stato.macros[r.macro] || { voci: [] }).voci.find(x => x.id === r.voce); return v ? v.nome : '(voce eliminata)'; };
+  lista.innerHTML = stato.ricorrenti.length ? stato.ricorrenti.map(r => `
+    <div style="display:grid; grid-template-columns:1fr auto 40px; gap:8px; align-items:center; padding:7px 0; border-top:1px solid var(--border);">
+      <div style="font-size:14px; overflow-wrap:anywhere;">${escapeHtml(r.descrizione || nomeVoce(r))}<div style="font-size:11px; color:var(--text-dim);">${escapeHtml(MACRO_LABEL[r.macro])} · ${escapeHtml(nomeVoce(r))} · il ${r.giorno} del mese</div></div>
+      <strong class="num">${fmt(r.importo)}</strong>
+      <button class="btn-icon-danger ric-del" data-id="${escapeHtml(r.id)}" title="Elimina">×</button>
+    </div>`).join('') : '<div class="empty-state" style="padding:8px;">Nessuna spesa ricorrente.</div>';
+  lista.querySelectorAll('.ric-del').forEach(b => b.addEventListener('click', () => {
+    stato.ricorrenti = stato.ricorrenti.filter(r => r.id !== b.dataset.id);
+    salvaStato(); renderRicorrentiEditor(); renderBannerRicorrenti();
+  }));
+  const selM = document.getElementById('ric-macro');
+  if (!selM.options.length) selM.innerHTML = IDS_MACRO.map(id => `<option value="${id}">${escapeHtml(stato.macros[id].nome)}</option>`).join('');
+  riempiVociRicorrente();
+}
+function riempiVociRicorrente() {
+  const m = stato.macros[document.getElementById('ric-macro').value];
+  document.getElementById('ric-voce').innerHTML = m.voci.map(v => `<option value="${escapeHtml(v.id)}">${escapeHtml(v.nome)}</option>`).join('');
+}
+document.getElementById('ric-macro').addEventListener('change', riempiVociRicorrente);
+document.getElementById('btn-ric-add').addEventListener('click', () => {
+  const importo = round2(parseFloat(document.getElementById('ric-importo').value));
+  const macro = document.getElementById('ric-macro').value, voce = document.getElementById('ric-voce').value;
+  if (!(importo > 0)) { toast('Inserisci un importo valido.', 'warning'); return; }
+  if (!voce) { toast('Scegli la voce.', 'warning'); return; }
+  const giorno = Math.min(31, Math.max(1, Math.floor(parseFloat(document.getElementById('ric-giorno').value) || 1)));
+  stato.ricorrenti.push({ id: uid(), macro, voce, importo, descrizione: document.getElementById('ric-desc').value.trim().slice(0, 80), giorno });
+  document.getElementById('ric-desc').value = ''; document.getElementById('ric-importo').value = '';
+  salvaStato(); renderRicorrentiEditor(); renderBannerRicorrenti();
+  toast('Ricorrente aggiunta.', 'success');
+});
+/** Banner "Aggiungi le ricorrenti del mese" (Home e Storico). */
+function renderBannerRicorrenti() {
+  const da = ricorrentiDaAggiungere(stato, oggi());
+  document.querySelectorAll('.ricorrenti-banner').forEach(box => {
+    if (!da.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
+    const tot = round2(da.reduce((a, x) => a + x.ricorrente.importo, 0));
+    box.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:var(--sp-md); padding:12px 14px; background:var(--bg-elev); border:1px solid var(--border); border-radius:14px;';
+    box.innerHTML = `<span style="font-size:14px;">${da.length} ${da.length === 1 ? 'spesa ricorrente' : 'spese ricorrenti'} da registrare · <strong class="num">${fmt(tot)}</strong></span>
+      <button class="btn btn-secondary ric-registra">Aggiungi le ricorrenti del mese</button>`;
+    box.querySelector('.ric-registra').addEventListener('click', () => {
+      const ora = ricorrentiDaAggiungere(stato, oggi());
+      ora.forEach(x => { stato.movimenti.push(movimentoDaRicorrente(x.ricorrente, x.data)); });
+      salvaStato();
+      toast(ora.length + (ora.length === 1 ? ' ricorrente registrata.' : ' ricorrenti registrate.'), 'success');
+      renderDashboard();
+      const attiva = document.querySelector('.nav-item.active')?.dataset.view;
+      (VIEW_RENDERERS[attiva] || renderDashboard)();
+    });
+  });
 }
 
 /* ---------- Suggerimento dallo storico ---------- */
