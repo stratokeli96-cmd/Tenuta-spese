@@ -12,7 +12,8 @@ Rendere l'inserimento di uno scontrino più pulito (solo data, prodotti con prez
    - `riepilogo`: per prodotto `{prodotto, volte, spesaTotale, prezzoMedio, quota}` (quota % sulla spesa totale), ordinato per spesa decrescente. Fonte: `storicoProdotti` cumulativo (include i mesi chiusi prima del 06/11), unito per nome normalizzato senza categoria.
    - `elenco`: `{data, prodotto, prezzo}` cronologico di tutte le righe disponibili (mese corrente + mesi chiusi con dettaglio).
    - `perMese`: per ogni mese `{mese, spesaTotale, nProdotti, dettaglio: true|false, prodotti:[{prodotto, volte, spesa}]}`, mesi dal più recente. Per i mesi senza righe prodotto (chiusi prima del 06/11): `dettaglio:false`, solo `spesaTotale` degli scontrini e `prodotti: []`.
-6. L'app mantiene il selettore di periodo di "Dove spendo" (già presente) per la stessa analisi a schermo; la tabella Prodotti perde la colonna Categoria.
+6. **Nome prodotto breve.** I nomi letti da Groq/OCR sono al massimo `MAX_PAROLE_PRODOTTO = 4` parole (mia scelta: es. "Latte Parmalat Intero 1L"): il prompt chiede un nome breve (prodotto + marca/tipo essenziale, niente codici o descrizioni) e il codice tronca comunque a 4 parole. Il testo scritto a mano non viene toccato.
+7. L'app mantiene il selettore di periodo di "Dove spendo" (già presente) per la stessa analisi a schermo; la tabella Prodotti perde la colonna Categoria.
 
 ## Non-obiettivi
 - Nessuna cancellazione di dati: categoria/negozio restano nei vecchi record e nei vecchi backup, ma non vengono mostrati né calcolati.
