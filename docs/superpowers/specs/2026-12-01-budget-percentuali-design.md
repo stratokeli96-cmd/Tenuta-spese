@@ -33,7 +33,7 @@ Logica pura in `logic.js` con test (CLAUDE.md); `escapeHtml` in `innerHTML`; imp
 
 ## Mie scelte (da verificare)
 - Le modifiche di % si applicano subito al mese corrente (come l'attuale "Salva budget").
-- Costo medio: media mensile degli ultimi 6 mesi chiusi; il mese corrente entra solo se la sua spesa finora supera la media (così un mese a metà non abbassa la stima). Voci senza storico = trattate come bloccate (invariate).
+- Costo medio (richiesta dell'utente): la finestra parte da 6 mesi e si estende col tempo fino a comprendere tutti i mesi chiusi disponibili, senza tetto, così la media diventa sempre più rappresentativa. Con meno di 6 mesi chiusi il suggerimento si mostra comunque, con la nota "basato su N mesi". Il mese corrente entra solo se la sua spesa finora supera la media (un mese a metà non abbassa la stima). Voci senza storico = trattate come bloccate (invariate).
 - Risoluzione delle percentuali: 0,1%.
 - Voce Alimentari non eliminabile (resta come oggi).
 

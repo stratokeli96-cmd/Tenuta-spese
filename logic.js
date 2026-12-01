@@ -191,6 +191,7 @@ function validaStato(input) {
       visti.add(vid);
       const voce = { id: vid, nome: _str(v.nome, 'Voce'), budget: Math.max(0, _num(v.budget)) };
       if (Number.isFinite(Number(v.quotaPct)) && v.quotaPct !== null) voce.quotaPct = Number(v.quotaPct);
+      if (v.bloccata === true) voce.bloccata = true;
       voci.push(voce);
     });
     const macro = { id, nome: _str(m.nome, out.macros[id].nome), budget: Math.max(0, _num(m.budget)), voci };
@@ -874,6 +875,108 @@ function stSpesoVoce(st, macroId, voceId) {
   if (macroId === 'needs' && voceId === VOCE_SCONTRINI) s += totaleScontrini(st);
   return round2(s);
 }
+
+/* ============================================================
+   BUDGET A PERCENTUALI: riequilibrio, ripartizione, suggerimento dallo storico
+   ============================================================ */
+/** Distribuisce `totale` (intero >= 0) sulle chiavi in proporzione ai `pesi`: resti al più grande resto (parità: peso maggiore). */
+function _distribuisciIntero(totale, pesi) {
+  const ids = Object.keys(pesi);
+  const somma = ids.reduce((a, k) => a + pesi[k], 0);
+  const out = {};
+  if (!ids.length) return out;
+  if (somma <= 0) { ids.forEach((k, i) => { out[k] = Math.floor(totale / ids.length) + (i < totale % ids.length ? 1 : 0); }); return out; }
+  let dato = 0; const resti = [];
+  ids.forEach(k => { const q = totale * pesi[k] / somma; out[k] = Math.floor(q + 1e-9); dato += out[k]; resti.push([k, q - out[k], pesi[k]]); });
+  resti.sort((a, b) => b[1] - a[1] || b[2] - a[2]);
+  for (let i = 0; dato < totale; i++, dato++) out[resti[i % resti.length][0]]++;
+  return out;
+}
+/**
+ * Cambia `quote[id]` a `nuovo` mantenendo invariata la somma: la differenza si prende (o si restituisce)
+ * alle chiavi in `daRidurre`, in proporzione ai loro valori. `scala` = passi per unità (10 = risoluzione 0,1; 1 = interi).
+ * Lancia Error se il valore non è ammesso o se le chiavi scelte non bastano.
+ */
+function riequilibraQuote(quote, id, nuovo, daRidurre, scala = 10) {
+  if (!Object.prototype.hasOwnProperty.call(quote, id)) throw new Error('voce sconosciuta');
+  const scelte = (daRidurre || []).filter(k => k !== id && Object.prototype.hasOwnProperty.call(quote, k));
+  if (!scelte.length) throw new Error('scegli almeno una voce da cui prelevare');
+  const T = {}; Object.keys(quote).forEach(k => { T[k] = Math.round(_num(quote[k]) * scala); });
+  const totale = Object.values(T).reduce((a, v) => a + v, 0);
+  const nuovoT = Math.round(_num(nuovo) * scala);
+  if (nuovoT < 0 || nuovoT > totale) throw new Error('il valore deve essere tra 0 e ' + totale / scala);
+  const d = nuovoT - T[id];
+  const pesi = {}; scelte.forEach(k => { pesi[k] = T[k]; });
+  if (d > 0) {
+    const capienza = scelte.reduce((a, k) => a + T[k], 0);
+    if (capienza < d) throw new Error('le voci scelte non bastano per coprire la differenza');
+    const q = _distribuisciIntero(d, pesi); scelte.forEach(k => { T[k] -= q[k]; });
+  } else if (d < 0) {
+    const q = _distribuisciIntero(-d, pesi); scelte.forEach(k => { T[k] += q[k]; });
+  }
+  T[id] = nuovoT;
+  const out = {}; Object.keys(T).forEach(k => { out[k] = T[k] / scala; });
+  return out;
+}
+/** Budget interi (euro) dalle quote: la somma è esattamente `totale`. */
+function budgetDaQuote(totale, quote) {
+  const pesi = {}; Object.keys(quote).forEach(k => { pesi[k] = Math.max(0, _num(quote[k])); });
+  const somma = Object.values(pesi).reduce((a, v) => a + v, 0);
+  if (somma <= 0) { const o = {}; Object.keys(quote).forEach(k => { o[k] = 0; }); return o; }
+  return _distribuisciIntero(Math.max(0, Math.round(_num(totale))), pesi);
+}
+/** Alza/abbassa una voce lasciando invariato il totale della macro: le altre non bloccate si riproporzionano. */
+function riequilibraVoci(voci, id, nuovoBudget) {
+  const q = {}; voci.forEach(v => { q[v.id] = _num(v.budget); });
+  const altre = voci.filter(v => v.id !== id && !v.bloccata).map(v => v.id);
+  return riequilibraQuote(q, id, nuovoBudget, altre, 1);
+}
+/** Entrata extra ripartita per percentuali (somma <= 100): importi in euro al centesimo. */
+function allocDaPercentuali(importo, pct) {
+  const tot = MACRO_IDS.reduce((a, id) => a + Math.max(0, _num(pct && pct[id])), 0);
+  if (tot > 100 + 1e-9) throw new Error('le percentuali superano il 100%');
+  const cent = Math.round(_num(importo) * 100);
+  const attesi = Math.round(cent * tot / 100);
+  const pesi = {}; MACRO_IDS.forEach(id => { pesi[id] = Math.max(0, _num(pct && pct[id])); });
+  const q = tot > 0 ? _distribuisciIntero(attesi, pesi) : {};
+  const out = {}; MACRO_IDS.forEach(id => { out[id] = (q[id] || 0) / 100; });
+  return out;
+}
+/**
+ * Costo medio mensile per voce ("macro/voce"), dai mesi chiusi con dettaglio (finestra senza tetto, cresce col tempo).
+ * Il mese corrente entra, per quella voce, solo se la spesa finora supera la media. Spesa 0 = nessuno storico.
+ * `st` = stato completo (archivioMesi con movimenti/scontrini). Ritorna { medie, mesi }.
+ */
+function costoMedioVoci(st) {
+  const usabili = (st.archivioMesi || []).filter(a => (a.movimenti && a.movimenti.length) || (a.scontrini && a.scontrini.length));
+  const medie = {};
+  Object.keys(st.macros || {}).forEach(mid => {
+    ((st.macros[mid] || {}).voci || []).forEach(v => {
+      const chiusi = round2(usabili.reduce((a, m) => a + stSpesoVoce(m, mid, v.id), 0));
+      const corrente = stSpesoVoce(st, mid, v.id);
+      const n = usabili.length;
+      const mediaChiusi = n > 0 ? chiusi / n : 0;
+      let somma = chiusi, mesi = n;
+      if (corrente > mediaChiusi) { somma += corrente; mesi += 1; }
+      const media = mesi > 0 ? round2(somma / mesi) : 0;
+      if (media > 0) medie[mid + '/' + v.id] = media;
+    });
+  });
+  return { medie, mesi: usabili.length };
+}
+/** Budget proposti per le voci di una macro. `medie` = { voceId: costoMedio }. Le bloccate e le voci senza storico restano. */
+function suggerisciVoci(macro, medie) {
+  const out = {}; const liberi = {};
+  let fissi = 0;
+  macro.voci.forEach(v => {
+    const m = _num(medie && medie[v.id]);
+    if (v.bloccata || !(m > 0)) { out[v.id] = _num(v.budget); fissi += out[v.id]; } else liberi[v.id] = m;
+  });
+  const resto = Math.round(_num(macro.budget)) - fissi;
+  if (!Object.keys(liberi).length || resto < 0) { macro.voci.forEach(v => { out[v.id] = _num(v.budget); }); return out; }
+  return { ...out, ..._distribuisciIntero(resto, liberi) };
+}
+
 /** Voce che riceve gli scontrini OCR: non eliminabile. */
 const VOCE_SCONTRINI = 'alimentari';
 
@@ -886,6 +989,7 @@ if (typeof module !== 'undefined' && module.exports) {
     costruisciRichiestaGroq, testoRispostaGroq, scegliModelloGroq, durataGroqMs, classificaErroreGroq, leggiConfigGroq, aggiornaConfigGroq, leggiPausaGroq, configDaVecchiaIA,
     MAX_PAROLE_PRODOTTO, accorciaNome, etichettaScontrino, chiaveProdotto, sezioneProdotti, promptScontrino, normalizzaRispostaIA, controlloTotale, sommaAttesaLettura, confrontaLetture, statisticheOcr, nomeProdottoPulito, aggregaProdotti,
     totaleEntrateExtra, redditoTotale, redditoMese, extraAssegnata, extraDaAssegnare, calcolaAllocazione,
-    stIsVoceValida, stIsOrfano, stSpesoMacro, stSpesoVoce, totaleScontrini
+    stIsVoceValida, stIsOrfano, stSpesoMacro, stSpesoVoce, totaleScontrini,
+    riequilibraQuote, budgetDaQuote, riequilibraVoci, allocDaPercentuali, costoMedioVoci, suggerisciVoci
   };
 }

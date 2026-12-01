@@ -610,3 +610,71 @@ test('importaStato: la sezione "prodotti" del backup è ignorata, vecchi campi c
   assert.equal(r.scontrini[0].negozio, 'Penny');
   assert.equal(r.righeProdotto[0].prodotto, 'Latte');
 });
+
+/* ---------------- Budget a percentuali ---------------- */
+test('riequilibraQuote: la differenza si prende dalla macro scelta, somma sempre 100', () => {
+  const r = L.riequilibraQuote({ needs: 46, wants: 41, savings: 13 }, 'savings', 20, ['wants']);
+  assert.deepEqual(r, { needs: 46, wants: 34, savings: 20 });
+});
+test('riequilibraQuote: più macro scelte -> in proporzione, resti a 0,1', () => {
+  const r = L.riequilibraQuote({ needs: 50, wants: 30, savings: 20 }, 'savings', 30, ['needs', 'wants']);
+  assert.equal(r.savings, 30);
+  assert.equal(L.round2(r.needs + r.wants + r.savings), 100);
+  assert.deepEqual([r.needs, r.wants], [43.7, 26.3]);
+});
+test('riequilibraQuote: se la macro scelta scende, la differenza va alle scelte; rifiuta se non basta', () => {
+  assert.deepEqual(L.riequilibraQuote({ needs: 50, wants: 30, savings: 20 }, 'savings', 10, ['wants']), { needs: 50, wants: 40, savings: 10 });
+  assert.throws(() => L.riequilibraQuote({ needs: 50, wants: 10, savings: 40 }, 'savings', 60, ['wants']), /non bastano/);
+  assert.throws(() => L.riequilibraQuote({ needs: 50, wants: 30, savings: 20 }, 'savings', 101, ['wants']), /tra 0 e/);
+  assert.throws(() => L.riequilibraQuote({ needs: 50, wants: 30, savings: 20 }, 'savings', 30, []), /almeno una/);
+});
+test('budgetDaQuote: interi con somma esatta', () => {
+  const b = L.budgetDaQuote(1192, { needs: 46.1, wants: 41.4, savings: 12.5 });
+  assert.equal(b.needs + b.wants + b.savings, 1192);
+  assert.deepEqual(L.budgetDaQuote(100, { a: 0, b: 0 }), { a: 0, b: 0 });
+});
+test('riequilibraVoci: totale macro invariato, voci bloccate ferme', () => {
+  const voci = [{ id: 'a', budget: 200 }, { id: 'b', budget: 100, bloccata: true }, { id: 'c', budget: 100 }, { id: 'd', budget: 100 }];
+  const r = L.riequilibraVoci(voci, 'a', 300);
+  assert.equal(r.b, 100);
+  assert.equal(r.a + r.b + r.c + r.d, 500);
+  assert.deepEqual([r.c, r.d], [50, 50]);
+  assert.throws(() => L.riequilibraVoci(voci, 'a', 500), /non bastano/);
+});
+test('allocDaPercentuali: ripartizione entrata extra in %', () => {
+  const a = L.allocDaPercentuali(100, { needs: 50, wants: 30, savings: 20 });
+  assert.deepEqual(a, { needs: 50, wants: 30, savings: 20 });
+  const b = L.allocDaPercentuali(100, { needs: 33.3, wants: 33.3, savings: 33.3 });
+  assert.equal(L.round2(b.needs + b.wants + b.savings), 99.9);
+  assert.throws(() => L.allocDaPercentuali(100, { needs: 80, wants: 30, savings: 0 }), /100/);
+});
+test('costoMedioVoci: media su tutti i mesi chiusi, mese corrente solo se sopra la media, zero = nessuno storico', () => {
+  const mov = (voce, importo) => ({ macro: 'needs', voce, importo });
+  const st = {
+    macros: { needs: { voci: [{ id: 'x' }, { id: 'y' }, { id: 'z' }] } },
+    movimenti: [mov('x', 150), mov('y', 10)], scontrini: [],
+    archivioMesi: [
+      { movimenti: [mov('x', 100), mov('y', 20)], scontrini: [] },
+      { movimenti: [mov('x', 100)], scontrini: [] },
+      { movimenti: [], scontrini: [] }          // mese senza dettaglio: ignorato
+    ]
+  };
+  const r = L.costoMedioVoci(st);
+  assert.equal(r.mesi, 2);
+  assert.equal(r.medie['needs/x'], 116.67);     // (100+100+150)/3: il corrente supera la media 100
+  assert.equal(r.medie['needs/y'], 10);         // (20+0)/2 = 10; corrente 10 non supera la media -> escluso
+  assert.equal(r.medie['needs/z'], undefined);  // nessuna spesa -> nessuno storico
+});
+test('suggerisciVoci: bloccate e senza storico restano, le altre si dividono il resto', () => {
+  const macro = { budget: 600, voci: [{ id: 'a', budget: 300 }, { id: 'b', budget: 100, bloccata: true }, { id: 'c', budget: 100 }, { id: 'd', budget: 100 }] };
+  const r = L.suggerisciVoci(macro, { a: 300, c: 100, b: 999 });   // d senza storico -> fissa
+  assert.equal(r.d, 100); assert.equal(r.b, 100);
+  assert.equal(r.a + r.c, 400);
+  assert.deepEqual([r.a, r.c], [300, 100]);
+  assert.equal(r.a + r.b + r.c + r.d, 600);
+});
+test('importaStato: il lucchetto delle voci (bloccata) si conserva', () => {
+  const d = L.copiaProfonda(L.STATO_DEFAULT); d.macros.needs.voci[0].bloccata = true;
+  assert.equal(L.importaStato(d).macros.needs.voci[0].bloccata, true);
+  assert.equal(L.importaStato(L.copiaProfonda(L.STATO_DEFAULT)).macros.needs.voci[0].bloccata, undefined);
+});
