@@ -1150,22 +1150,24 @@ table.data tbody tr { transition: background var(--t-fast); }
 
 .scontrino-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--sp-sm);
-  row-gap: 6px;
+  grid-template-columns: 1fr 44px;
+  gap: 6px var(--sp-sm);
   align-items: center;
-  margin-bottom: 6px;
+  margin-bottom: var(--sp-md);
 }
+.scontrino-row .sr-prodotto {
+  grid-column: 1 / -1;
+  resize: none;
+  overflow: hidden;
+  min-height: 44px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.scontrino-row .sr-prezzo { text-align: right; }
 @media (min-width: 640px) {
-  .scontrino-row {
-    grid-template-columns: 2fr 1.2fr 110px 36px;
-    row-gap: var(--sp-sm);
-  }
-}
-.scontrino-row.review .sr-prodotto,
-.scontrino-row.review .sr-prezzo {
-  border-color: var(--warning);
-  box-shadow: 0 0 0 1px var(--warning) inset;
+  .scontrino-row { grid-template-columns: 1fr 120px 44px; margin-bottom: var(--sp-sm); }
+  .scontrino-row .sr-prodotto { grid-column: auto; }
 }
 .scontrino-total {
   display: flex;
@@ -1522,7 +1524,7 @@ table.data tbody tr { transition: background var(--t-fast); }
       <div class="page-header">
         <div>
           <h1 class="page-title">Scontrino OCR</h1>
-          <p class="page-subtitle">Carica il file dalla scansione documenti iPhone. Il sistema estrae automaticamente data, negozio, articoli e totale.</p>
+          <p class="page-subtitle">Carica il file dalla scansione documenti iPhone. Il sistema estrae automaticamente data, articoli e totale.</p>
         </div>
       </div>
 
@@ -1554,28 +1556,9 @@ table.data tbody tr { transition: background var(--t-fast); }
           <!-- Esito dei checkpoint di validazione: errori bloccanti e avvisi. -->
         <div id="ocr-alerts"></div>
 
-          <!-- Fallback: testo grezzo riconosciuto, per inserimento manuale
-               quando il parsing non riesce a strutturare le voci. -->
-          <details id="ocr-raw-wrap" style="display:none; margin-bottom: var(--sp-md);">
-            <summary style="cursor:pointer; color: var(--text-muted); font-size: 12px;">
-              Mostra il testo grezzo letto dall'OCR
-            </summary>
-            <pre id="ocr-raw" style="white-space:pre-wrap; word-break:break-word; font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); background: rgba(0,0,0,.25); padding: 10px; border-radius: 8px; max-height: 240px; overflow:auto; margin-top: 8px;"></pre>
-          </details>
-
-          <div class="form-row three">
-            <div class="form-group">
-              <label class="form-label">Data scontrino</label>
-              <input type="date" id="sc-data" />
-            </div>
-            <div class="form-group">
-              <label class="form-label">Negozio</label>
-              <input type="text" id="sc-negozio" placeholder="Es. Esselunga" />
-            </div>
-            <div class="form-group">
-              <label class="form-label">Località</label>
-              <input type="text" id="sc-localita" placeholder="Es. Viareggio" />
-            </div>
+          <div class="form-group" style="max-width:220px;">
+            <label class="form-label">Data scontrino</label>
+            <input type="date" id="sc-data" />
           </div>
 
           <div id="scontrino-rows"></div>
@@ -1593,9 +1576,6 @@ table.data tbody tr { transition: background var(--t-fast); }
         </div>
       </div>
 
-      <div class="alert warning">
-        <strong>Regola supermercato:</strong> tutto ciò che esce dal supermercato è Needs/Alimentari, anche se contiene birra o vino. Eccezione: ristorazione bar/ristorante resta Wants.
-      </div>
     </section>
 
     <!-- ====== VIEW: STORICO ====== -->
@@ -1692,17 +1672,12 @@ table.data tbody tr { transition: background var(--t-fast); }
             <label class="form-label">Cerca prodotto</label>
             <input type="text" id="cerca-prodotto" placeholder="..." />
           </div>
-          <div class="form-group" style="flex: 0 0 200px;">
-            <label class="form-label">Categoria</label>
-            <select id="filtro-categoria"><option value="">Tutte</option></select>
-          </div>
         </div>
         <div class="table-wrap">
           <table class="data stack" id="tabella-prodotti">
             <thead>
               <tr>
                 <th class="sortable" data-sort="prodotto">Prodotto</th>
-                <th class="sortable" data-sort="categoria">Categoria</th>
                 <th class="sortable" data-sort="volte" style="text-align:right;">Volte</th>
                 <th class="sortable desc" data-sort="spesaTotale" style="text-align:right;">Spesa totale €</th>
                 <th class="sortable" data-sort="prezzoMedio" style="text-align:right;">Prezzo medio €</th>
@@ -2091,7 +2066,7 @@ table.data tbody tr { transition: background var(--t-fast); }
    in sw.js: serve a verificare da Impostazioni se il telefono ha
    scaricato l'ultima versione pubblicata.
    ============================================================ */
-const APP_VERSION = '2026.11.30b';
+const APP_VERSION = '2026.12.01a';
 const APP_BUILD_NOTE = 'Scontrini: lettura con Groq (gratuito, modello scelto da solo), OCR del telefono solo se Groq non risponde';
 
 /* ============================================================
@@ -3018,7 +2993,7 @@ function renderUltimeTx() {
   stato.scontrini.forEach(s => {
     tx.push({
       data: s.data,
-      desc: s.negozio + (s.localita ? ' (' + s.localita + ')' : ''),
+      desc: etichettaScontrino(s),
       voce: 'Needs · Alimentari',
       macroId: 'needs',
       origine: s.origine || 'manuale',
@@ -3443,25 +3418,26 @@ function renderScontrino() {
   aggiornaTotaleScontrino();
 }
 
-function aggiungiRigaScontrino(prodotto = '', categoria = 'Altro', prezzo = '', review = false) {
+function aggiungiRigaScontrino(prodotto = '', prezzo = '') {
   const wrap = document.getElementById('scontrino-rows');
   const div = document.createElement('div');
-  div.className = 'scontrino-row' + (review ? ' review' : '');
-  if (review) div.title = 'Bassa confidenza OCR — verifica prodotto e prezzo prima di registrare.';
+  div.className = 'scontrino-row';
   div.innerHTML = `
-    <input type="text" class="sr-prodotto" placeholder="Nome prodotto" value="${escapeHtml(prodotto)}" />
-    <select class="sr-categoria">
-      ${CATEGORIE_ALIMENTARI.map(c => `<option ${c===categoria?'selected':''}>${c}</option>`).join('')}
-    </select>
+    <textarea class="sr-prodotto" rows="1" placeholder="Nome prodotto">${escapeHtml(prodotto)}</textarea>
     <input type="number" step="0.01" min="0" class="sr-prezzo" placeholder="0.00" value="${prezzo}" />
     <button class="btn-icon-danger sr-rimuovi" title="Rimuovi">×</button>
   `;
+  const nome = div.querySelector('.sr-prodotto');
+  const adatta = () => { nome.style.height = 'auto'; nome.style.height = nome.scrollHeight + 'px'; };
+  nome.addEventListener('input', adatta);
+  nome.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
   wrap.appendChild(div);
   div.querySelector('.sr-rimuovi').addEventListener('click', () => {
     div.remove();
     aggiornaTotaleScontrino();
   });
   div.querySelector('.sr-prezzo').addEventListener('input', aggiornaTotaleScontrino);
+  adatta();
 }
 
 function aggiornaTotaleScontrino() {
@@ -3475,8 +3451,6 @@ document.getElementById('btn-add-row').addEventListener('click', () => aggiungiR
 
 document.getElementById('btn-reset-scontrino').addEventListener('click', () => {
   document.getElementById('scontrino-rows').innerHTML = '';
-  document.getElementById('sc-negozio').value = '';
-  document.getElementById('sc-localita').value = '';
   document.getElementById('sc-data').value = oggi();
   aggiungiRigaScontrino();
   aggiornaTotaleScontrino();
@@ -3484,8 +3458,6 @@ document.getElementById('btn-reset-scontrino').addEventListener('click', () => {
   ocrTotaleRiportato = null;
   ocrScontoComplessivo = 0;
   document.getElementById('ocr-alerts').innerHTML = '';
-  document.getElementById('ocr-raw').textContent = '';
-  document.getElementById('ocr-raw-wrap').style.display = 'none';
 });
 
 // --- Drag & drop / file input ---
@@ -3633,7 +3605,7 @@ async function analizzaConGroq(pagine) {
   for (const p of pagine.slice(0, MAX_PAGINE_GROQ)) imgs.push(await ridimensionaJpeg(p, 1600, 0.8));
   let modello = c.modello || await modelloGroq(c.chiave);
   if (!modello) throw new Error('nessun modello Groq che legge immagini');
-  const leggi = m => richiestaGroq('/chat/completions', c.chiave, costruisciRichiestaGroq(imgs, CATEGORIE_ALIMENTARI, m), 30000);
+  const leggi = m => richiestaGroq('/chat/completions', c.chiave, costruisciRichiestaGroq(imgs, m), 30000);
   let j;
   try { j = await leggi(modello); }
   catch (e) {
@@ -3642,7 +3614,7 @@ async function analizzaConGroq(pagine) {
     if (!modello) throw new Error('nessun modello Groq che legge immagini');
     j = await leggi(modello);
   }
-  const lettura = normalizzaRispostaIA(testoRispostaGroq(j), CATEGORIE_ALIMENTARI, 'Groq');
+  const lettura = normalizzaRispostaIA(testoRispostaGroq(j), 'Groq');
   if (pagine.length > MAX_PAGINE_GROQ) lettura.avvisi.push('Groq ha letto solo le prime ' + MAX_PAGINE_GROQ + ' pagine su ' + pagine.length + ': controlla le righe mancanti.');
   return { lettura, foto: c.salvaFoto && imgs[0] ? imgs[0].dataUrl : null, modello };
 }
@@ -3694,7 +3666,7 @@ async function gestisciFileOCR(file) {
         else {
           lettura.ia = g.lettura; lettura.iaFonte = 'groq'; lettura.iaModello = g.modello; lettura.foto = g.foto;
           const l = g.lettura;
-          parsed = { data: l.data, negozio: l.negozio, righe: l.righe, errori: [], avvisi: l.avvisi, totale: l.totale, totaleRiportato: l.totaleRiportato, righeDaVerificare: 0 };
+          parsed = { data: l.data, righe: l.righe, errori: [], avvisi: l.avvisi, totale: l.totale, totaleRiportato: l.totaleRiportato, righeDaVerificare: 0 };
           fonte = 'groq';
           notaIA = 'Scontrino letto da Groq (' + g.modello + ').';
         }
@@ -3723,8 +3695,6 @@ async function gestisciFileOCR(file) {
       d.textContent = testo;
       alertBox.prepend(d);
     };
-    if (fonte !== 'ocr') avvisoInCima('info', notaIA + (parsed.scontoRipartito > 0 ? ' Sconto complessivo ' + fmt(parsed.scontoRipartito) + ' già ripartito sui prezzi.' : ''));
-    else if (motivo) avvisoInCima('warning', motivo + ': uso l\'OCR locale.');
     // Controllo del totale sempre in cima: è l'ultima difesa contro prezzi letti male.
     // Per l'OCR parsed.totale è il totale stampato: si confronta la somma delle righe (meno sconti).
     const sommaAttesa = sommaAttesaLettura(parsed);
@@ -3732,23 +3702,11 @@ async function gestisciFileOCR(file) {
     if (parsed.righe.length && ct.stato === 'diverso') {
       avvisoInCima('danger', 'Il totale non torna: somma delle righe ' + fmt(sommaAttesa) + ', totale sullo scontrino '
         + fmt(parsed.totaleRiportato) + ' (differenza ' + (ct.delta > 0 ? '+' : '') + fmt(ct.delta) + '). Controlla le righe prima di salvare.');
-    } else if (parsed.righe.length && ct.stato === 'mancante') {
-      avvisoInCima('warning', 'Totale dello scontrino non letto: controlla le righe (somma ' + fmt(sommaAttesa) + ').');
     }
     ocrPreview.classList.add('active');
     setTimeout(() => { ocrProgress.classList.remove('active'); ocrStatus.textContent = ''; }, 600);
 
-    // Riepilogo esplicito: mai un esito silenzioso.
-    if (parsed.errori.length) {
-      toast(parsed.errori[0], 'danger', 8000);
-    } else {
-      const conSconto = parsed.righe.filter(r => (r.sconto || 0) > 0).length;
-      const daVerificare = parsed.righeDaVerificare || 0;
-      let msg = `${fonte === 'groq' ? 'Groq' : 'OCR'} completato: ${parsed.righe.length} voci estratte`;
-      if (conSconto) msg += `, ${conSconto} con sconto`;
-      if (daVerificare) msg += `, ${daVerificare} da verificare`;
-      toast(msg, daVerificare || parsed.avvisi.length ? 'warning' : 'success');
-    }
+    if (parsed.errori.length) toast(parsed.errori[0], 'danger', 8000);
   } catch (e) {
     console.error(e);
     ocrStatus.textContent = '';
@@ -4740,18 +4698,8 @@ function indovinaCategoria(nome) {
 function popolaPreviewDaParser(p) {
   document.getElementById('scontrino-rows').innerHTML = '';
   document.getElementById('sc-data').value = p.data || oggi();
-  document.getElementById('sc-negozio').value = p.negozio || '';
-  document.getElementById('sc-localita').value = '';
-  if (p.righe.length === 0) {
-    aggiungiRigaScontrino();
-  } else {
-    p.righe.forEach(r => {
-      const label = (r.sconto && r.sconto > 0)
-        ? `${r.prodotto} (lordo ${fmt(r.prezzoLordo)} − sconto ${fmt(r.sconto)})`
-        : r.prodotto;
-      aggiungiRigaScontrino(label, r.categoria, r.prezzo, r.needsReview);
-    });
-  }
+  if (p.righe.length === 0) aggiungiRigaScontrino();
+  else p.righe.forEach(r => aggiungiRigaScontrino(r.prodotto, r.prezzo));
   aggiornaTotaleScontrino();
   mostraEsitoOCR(p);
 }
@@ -4764,64 +4712,28 @@ function popolaPreviewDaParser(p) {
  */
 function mostraEsitoOCR(p) {
   const box = document.getElementById('ocr-alerts');
-  const errori = p.errori || [];
-  const avvisi = p.avvisi || [];
   box.innerHTML = '';
-
-  errori.forEach(e => {
+  (p.errori || []).forEach(e => {
     const div = document.createElement('div');
     div.className = 'alert danger';
     div.style.marginBottom = '10px';
-    div.innerHTML = '<strong>Estrazione non riuscita.</strong> ' + escapeHtml(e);
+    div.textContent = e;
     box.appendChild(div);
   });
-
-  avvisi.forEach(a => {
-    const div = document.createElement('div');
-    div.className = 'alert warning';
-    div.style.marginBottom = '10px';
-    div.innerHTML = '<strong>Da verificare.</strong> ' + escapeHtml(a);
-    box.appendChild(div);
-  });
-
-  if (!errori.length && !avvisi.length && p.righe && p.righe.length) {
-    const div = document.createElement('div');
-    div.className = 'alert success';
-    div.style.marginBottom = '10px';
-    div.textContent = `${p.righe.length} voci estratte, totale ${fmt(p.totale)}. Controlla e registra.`;
-    box.appendChild(div);
-  }
-
-  // Testo grezzo: sempre disponibile, aperto d'ufficio quando l'estrazione
-  // è fallita (serve all'utente per ricopiare le voci a mano).
-  const wrap = document.getElementById('ocr-raw-wrap');
-  const pre = document.getElementById('ocr-raw');
-  if (ocrText && ocrText.trim()) {
-    pre.textContent = ocrText;
-    wrap.style.display = '';
-    wrap.open = errori.length > 0;
-  } else {
-    wrap.style.display = 'none';
-    wrap.open = false;
-    pre.textContent = '';
-  }
 }
 
 document.getElementById('btn-salva-scontrino').addEventListener('click', () => {
   const data = document.getElementById('sc-data').value;
-  const negozio = document.getElementById('sc-negozio').value.trim();
-  const localita = document.getElementById('sc-localita').value.trim();
-  if (!data || !negozio) {
-    toast('Inserisci almeno data e negozio.', 'warning');
+  if (!data) {
+    toast('Inserisci la data.', 'warning');
     return;
   }
   const righe = [];
   document.querySelectorAll('#scontrino-rows .scontrino-row').forEach(row => {
     const prodotto = nomeProdottoPulito(row.querySelector('.sr-prodotto').value);
-    const categoria = row.querySelector('.sr-categoria').value;
     const prezzo = parseFloat(row.querySelector('.sr-prezzo').value);
     if (prodotto && !isNaN(prezzo) && prezzo > 0) {
-      righe.push({ prodotto, categoria, prezzo });
+      righe.push({ prodotto, prezzo });
     }
   });
   if (righe.length === 0) {
@@ -4849,33 +4761,22 @@ document.getElementById('btn-salva-scontrino').addEventListener('click', () => {
         return;
       }
     }
-  } else if (ocrText || (ultimaLettura && ultimaLettura.ia)) {
-    // Scontrino letto (non inserito a mano) ma senza totale stampato: niente con cui confrontare.
-    const ok = confirm(
-      'Il totale dello scontrino non è stato letto.\n\n' +
-      'La somma dei prodotti è ' + totale.toFixed(2) + ' \u20ac. È giusta?\n\n' +
-      'Premi OK per registrare, Annulla per correggere le voci.'
-    );
-    if (!ok) {
-      toast('Salvataggio annullato: correggi le voci e riprova.', 'warning', 6000);
-      return;
-    }
   }
 
   const scontrinoId = uid();
   const origine = (ocrText || (ultimaLettura && ultimaLettura.ia)) ? 'ocr' : 'manuale';
-  salvaCasoScontrino(righe, totale, negozio, data);
+  salvaCasoScontrino(righe, totale, '', data);
 
-  stato.scontrini.push({ id: scontrinoId, data, negozio, localita, totale, origine });
+  stato.scontrini.push({ id: scontrinoId, data, negozio: '', localita: '', totale, origine });
   righe.forEach(r => {
     stato.righeProdotto.push({
-      id: uid(), scontrinoId, data, negozio,
-      prodotto: r.prodotto, categoria: r.categoria, prezzo: r.prezzo
+      id: uid(), scontrinoId, data,
+      prodotto: r.prodotto, prezzo: r.prezzo
     });
-    const key = r.prodotto + '||' + r.categoria;
+    const key = chiaveStoricoProdotto(r.prodotto) || chiaveProdotto(r.prodotto);
     if (!stato.storicoProdotti[key]) {
       stato.storicoProdotti[key] = {
-        prodotto: r.prodotto, categoria: r.categoria,
+        prodotto: r.prodotto,
         volte: 0, spesaTotale: 0, ultimoPrezzo: 0
       };
     }
@@ -4885,17 +4786,24 @@ document.getElementById('btn-salva-scontrino').addEventListener('click', () => {
     s.ultimoPrezzo = r.prezzo;
   });
   salvaStato();
-  toast(`Scontrino salvato: ${negozio} · ${righe.length} prodotti · ${fmt(totale)}`, 'success');
+  toast(`Scontrino salvato: ${righe.length} prodotti · ${fmt(totale)}`, 'success');
 
   document.getElementById('btn-reset-scontrino').click();
   ocrPreview.classList.remove('active');
 });
 
+/** Chiave del conteggio cumulativo per un prodotto (anche voci vecchie salvate come "nome||categoria"), o null. */
+function chiaveStoricoProdotto(nome) {
+  const k = chiaveProdotto(nome);
+  if (stato.storicoProdotti[k]) return k;
+  return Object.keys(stato.storicoProdotti).find(x => chiaveProdotto(stato.storicoProdotti[x].prodotto) === k) || null;
+}
+
 /** Salva il caso di prova (OCR locale o Groq vs correzione finale). Non blocca mai il salvataggio. */
 function salvaCasoScontrino(righe, totale, negozio, data) {
   const L0 = ultimaLettura;
   if (!L0 || (!L0.ocr && !L0.ia) || !Archivio.ok) return;
-  const pulite = rs => rs.map(r => ({ prodotto: r.prodotto, categoria: r.categoria, prezzo: r.prezzo }));
+  const pulite = rs => rs.map(r => ({ prodotto: r.prodotto, prezzo: r.prezzo }));
   const caso = {
     id: uid(), creato: new Date().toISOString(), negozio, data,
     ocrText: L0.ocrText || '',
@@ -4960,7 +4868,7 @@ function applicaFiltri() {
       id: s.id, data: s.data,
       macro: 'needs', macroNome: 'Needs',
       voce: 'alimentari', voceNome: 'Alimentari',
-      descrizione: 'Scontrino ' + s.negozio + (s.localita ? ' · ' + s.localita : ''),
+      descrizione: etichettaScontrino(s),
       importo: s.totale,
       origine: s.origine || 'manuale',
       orfano: false,
@@ -5012,8 +4920,8 @@ function confermaEliminazione(id, tipo) {
       } else if (tipo === 'scontrino') {
         const righe = stato.righeProdotto.filter(r => r.scontrinoId === id);
         righe.forEach(r => {
-          const key = r.prodotto + '||' + r.categoria;
-          const s = stato.storicoProdotti[key];
+          const key = chiaveStoricoProdotto(r.prodotto);
+          const s = key ? stato.storicoProdotti[key] : null;
           if (s) {
             s.volte -= 1;
             s.spesaTotale = round2(s.spesaTotale - r.prezzo);
@@ -5044,7 +4952,7 @@ function exportaCSV() {
     rows.push([e.data, 'Entrata', 'Entrata extra', e.descrizione || '', 'manuale', Number(e.importo).toFixed(2).replace('.',',')]);
   });
   stato.scontrini.forEach(s => {
-    rows.push([s.data, 'Needs', 'Alimentari', 'Scontrino ' + s.negozio, s.origine||'manuale', Number(s.totale).toFixed(2).replace('.',',')]);
+    rows.push([s.data, 'Needs', 'Alimentari', etichettaScontrino(s), s.origine||'manuale', Number(s.totale).toFixed(2).replace('.',',')]);
   });
   const csv = '\uFEFF' + rows.map(r => r.map(csvCell).join(';')).join('\r\n');
   scaricaFile('transazioni_' + stato.meseCorrente.replace(/[^\w-]+/g,'_') + '.csv', csv, 'text/csv;charset=utf-8');
@@ -5088,30 +4996,18 @@ async function renderAnalisiProdotti() {
   }).join('');
   box.innerHTML = `
     <p style="color:var(--text-muted); font-size:13px; margin-bottom:10px;">Totale prodotti nel periodo: <strong class="num">${fmt(a.totale)}</strong> · ${a.perProdotto.length} prodotti diversi</p>
-    <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:var(--sp-lg);">
-      <div><div class="section-title" style="font-size:13px;">Per categoria</div>${barre(a.perCategoria, v => v.categoria, v => v.totale)}</div>
-      <div><div class="section-title" style="font-size:13px;">Per negozio</div>${barre(a.perNegozio, v => v.negozio, v => v.totale)}</div>
-      <div><div class="section-title" style="font-size:13px;">Dove costa meno</div>
-        ${a.risparmi.length ? a.risparmi.slice(0, 6).map(r => `<div style="font-size:13px; margin-bottom:6px;"><strong>${escapeHtml(r.prodotto)}</strong><br><span style="color:var(--text-muted);">${escapeHtml(r.negozioMin)} ${fmt(r.prezzoMin)} · ultimo acquisto ${escapeHtml(r.negozioUltimo)} ${fmt(r.prezzoUltimo)} <span style="color:var(--warning);">(+${fmt(r.delta)})</span></span></div>`).join('')
-          : '<div class="empty-state" style="padding:8px;">Servono acquisti dello stesso prodotto in negozi diversi.</div>'}</div>
+    <div>${barre(a.perProdotto, v => v.prodotto + (v.n > 1 ? ' ×' + v.n : ''), v => v.totale)}</div>
     </div>`;
 }
 document.getElementById('analisi-periodo').addEventListener('change', renderAnalisiProdotti);
 
 function renderProdotti() {
   renderAnalisiProdotti();
-  const cats = new Set();
-  Object.values(stato.storicoProdotti).forEach(p => cats.add(p.categoria));
-  const sel = document.getElementById('filtro-categoria');
-  const cur = sel.value;
-  sel.innerHTML = '<option value="">Tutte</option>' + [...cats].sort().map(c => `<option ${c===cur?'selected':''}>${escapeHtml(c)}</option>`).join('');
-
   disegnaTabellaProdotti();
   disegnaPareto();
 }
 
 document.getElementById('cerca-prodotto').addEventListener('input', disegnaTabellaProdotti);
-document.getElementById('filtro-categoria').addEventListener('change', disegnaTabellaProdotti);
 document.querySelectorAll('#tabella-prodotti thead th.sortable').forEach(th => {
   th.addEventListener('click', () => {
     const k = th.dataset.sort;
@@ -5125,14 +5021,12 @@ document.querySelectorAll('#tabella-prodotti thead th.sortable').forEach(th => {
 
 function disegnaTabellaProdotti() {
   const cerca = document.getElementById('cerca-prodotto').value.toLowerCase();
-  const cat = document.getElementById('filtro-categoria').value;
   const tbody = document.getElementById('prodotti-body');
   let lista = Object.values(stato.storicoProdotti).map(p => ({
     ...p,
     prezzoMedio: p.volte > 0 ? p.spesaTotale / p.volte : 0
   }));
-  if (cerca) lista = lista.filter(p => p.prodotto.toLowerCase().includes(cerca) || p.categoria.toLowerCase().includes(cerca));
-  if (cat) lista = lista.filter(p => p.categoria === cat);
+  if (cerca) lista = lista.filter(p => p.prodotto.toLowerCase().includes(cerca));
   lista.sort((a, b) => {
     const A = a[prodSort.key], B = b[prodSort.key];
     if (typeof A === 'string') return prodSort.dir === 'asc' ? A.localeCompare(B) : B.localeCompare(A);
@@ -5140,13 +5034,12 @@ function disegnaTabellaProdotti() {
   });
 
   if (lista.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" class="empty-state">Nessun prodotto. Registra uno scontrino per popolare lo storico.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" class="empty-state">Nessun prodotto. Registra uno scontrino per popolare lo storico.</td></tr>';
     return;
   }
   tbody.innerHTML = lista.map(p => `
     <tr>
       <td data-label="Prodotto">${escapeHtml(p.prodotto)}</td>
-      <td data-label="Categoria" style="color: var(--text-muted);">${escapeHtml(p.categoria)}</td>
       <td class="amount-cell" data-label="Volte">${p.volte}</td>
       <td class="amount-cell" data-label="Spesa totale">${fmt(p.spesaTotale)}</td>
       <td class="amount-cell" data-label="Prezzo medio">${fmt(p.prezzoMedio)}</td>
@@ -5302,7 +5195,7 @@ async function apriDettaglioMese(id) {
   document.getElementById('mese-titolo').textContent = m.mese;
   const righe = [
     ...m.movimenti.map(x => ({ data: x.data, desc: x.descrizione || '—', cat: ((x.macro && MACRO_LABEL[x.macro]) || '') , importo: x.importo })),
-    ...m.scontrini.map(x => ({ data: x.data, desc: 'Scontrino ' + (x.negozio || ''), cat: 'Needs', importo: x.totale }))
+    ...m.scontrini.map(x => ({ data: x.data, desc: etichettaScontrino(x), cat: 'Needs', importo: x.totale }))
   ].sort((a, b) => String(a.data).localeCompare(String(b.data)));
   document.getElementById('mese-corpo').innerHTML = `
     <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:12px;">
@@ -5875,8 +5768,9 @@ document.getElementById('btn-reset-tutto').addEventListener('click', () => {
    ============================================================ */
 /** Stato completo per il backup: ricompone il dettaglio dei mesi leggendo IndexedDB. */
 async function statoPerEsportazione() {
-  if (!Archivio.ok) return stato;
+  if (!Archivio.ok) return { ...stato, prodotti: sezioneProdotti(stato) };
   const completo = ricomponiArchivio(stato, await Archivio.tutti());
+  completo.prodotti = sezioneProdotti(completo);
   const mancanti = completo.archivioMesi.filter(a => (stato.archivioMesi.find(x => x.id === a.id)?.nMovimenti || 0) > 0 && !a.movimenti.length);
   if (mancanti.length) toast(mancanti.length + ' mese/i senza dettaglio nell\'archivio: nel backup restano solo i totali.', 'warning', 6000);
   return completo;
