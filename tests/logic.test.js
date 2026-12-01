@@ -678,3 +678,17 @@ test('importaStato: il lucchetto delle voci (bloccata) si conserva', () => {
   assert.equal(L.importaStato(d).macros.needs.voci[0].bloccata, true);
   assert.equal(L.importaStato(L.copiaProfonda(L.STATO_DEFAULT)).macros.needs.voci[0].bloccata, undefined);
 });
+
+test('costoMedioVoci: media mensile delle spese di voci eliminate, per macro', () => {
+  const mov = (macro, voce, importo) => ({ macro, voce, importo });
+  const st = {
+    macros: { needs: { voci: [{ id: 'x' }] }, wants: { voci: [{ id: 'w' }] } },
+    movimenti: [], scontrini: [],
+    archivioMesi: [
+      { movimenti: [mov('needs', 'x', 10), mov('wants', 'palestra', 40)], scontrini: [] },
+      { movimenti: [mov('needs', 'x', 10), mov('wants', 'palestra', 20), mov('wants', 'w', 5)], scontrini: [] }
+    ]
+  };
+  const r = L.costoMedioVoci(st);
+  assert.deepEqual(r.eliminate, { wants: 30 });          // (40+20)/2; needs non ha voci eliminate
+});

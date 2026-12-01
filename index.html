@@ -2097,7 +2097,7 @@ table.data tbody tr { transition: background var(--t-fast); }
    in sw.js: serve a verificare da Impostazioni se il telefono ha
    scaricato l'ultima versione pubblicata.
    ============================================================ */
-const APP_VERSION = '2026.12.01e';
+const APP_VERSION = '2026.12.01f';
 const APP_BUILD_NOTE = 'Scontrini: lettura con Groq (gratuito, modello scelto da solo), OCR del telefono solo se Groq non risponde';
 
 /* ============================================================
@@ -5681,7 +5681,7 @@ document.getElementById('btn-suggerimento').addEventListener('click', async () =
   let completo = stato;
   try { if (Archivio.ok) completo = ricomponiArchivio(stato, await Archivio.tutti()); }
   catch (e) { box.innerHTML = '<div class="empty-state">Lettura archivio non riuscita.</div>'; return; }
-  const { medie, mesi } = costoMedioVoci(completo);
+  const { medie, mesi, eliminate } = costoMedioVoci(completo);
   const proposte = {};
   IDS_MACRO.forEach(id => {
     const m = stato.macros[id];
@@ -5711,7 +5711,9 @@ document.getElementById('btn-suggerimento').addEventListener('click', async () =
             <div class="sugg-nome">${escapeHtml(v.nome)}<small>${sub}</small></div>
             <div class="sugg-val">${chip}<strong>${fmtRound(nuovo)}</strong></div>
             <div class="sugg-bar"><i style="width:${pct}%"></i></div></div>`;
-        }).join('') + '</div>';
+        }).join('')
+        + (eliminate[id] ? `<div class="sugg-row"><div class="sugg-nome" style="color:var(--text-muted);">Spese di voci eliminate<small>non entrano nel calcolo · media ${fmtRound(eliminate[id])} / mese</small></div></div>` : '')
+        + '</div>';
     }).join('')
     + (nCambi ? '<button class="btn btn-primary" id="btn-applica-suggerimento" style="width:100%;">Applica suggerimento</button>' : '');
   const ap = document.getElementById('btn-applica-suggerimento');

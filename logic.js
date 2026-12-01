@@ -962,7 +962,15 @@ function costoMedioVoci(st) {
       if (media > 0) medie[mid + '/' + v.id] = media;
     });
   });
-  return { medie, mesi: usabili.length };
+  // Spese di voci che non esistono più: non entrano in nessuna media, ma si mostrano a parte (media mensile per macro).
+  const eliminate = {};
+  Object.keys(st.macros || {}).forEach(mid => {
+    const ids = new Set(((st.macros[mid] || {}).voci || []).map(v => v.id));
+    const somma = usabili.reduce((a, m) => a + (m.movimenti || []).filter(x => x.macro === mid && !ids.has(x.voce)).reduce((t, x) => t + _num(x.importo), 0), 0);
+    const media = usabili.length ? round2(somma / usabili.length) : 0;
+    if (media > 0) eliminate[mid] = media;
+  });
+  return { medie, mesi: usabili.length, eliminate };
 }
 /** Budget proposti per le voci di una macro. `medie` = { voceId: costoMedio }. Le bloccate e le voci senza storico restano. */
 function suggerisciVoci(macro, medie) {
