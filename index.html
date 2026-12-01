@@ -1810,8 +1810,8 @@ table.data tbody tr { transition: background var(--t-fast); }
 
       <div class="widget" style="margin-bottom: var(--sp-lg);">
         <div class="section-title">Suggerimento dallo storico</div>
-        <p style="color: var(--text-muted); font-size: 12px; margin-bottom: 10px;">Propone i budget delle voci in base al costo medio reale dei mesi chiusi. Non cambia nulla finché non applichi.</p>
-        <button class="btn btn-secondary" id="btn-suggerimento">Calcola suggerimento</button>
+        <p style="color: var(--text-muted); font-size: 12px; margin-bottom: 10px;">Calcola quanto spendi in media ogni mese per ogni voce (dai mesi chiusi) e mostra i budget che ne deriverebbero. È solo un'anteprima: i tuoi budget cambiano soltanto se poi premi “Applica suggerimento”.</p>
+        <button class="btn btn-secondary" id="btn-suggerimento">Calcola Costo Medio Spese</button>
         <div id="suggerimento-corpo" style="margin-top: 12px;"></div>
       </div>
 
@@ -2097,7 +2097,7 @@ table.data tbody tr { transition: background var(--t-fast); }
    in sw.js: serve a verificare da Impostazioni se il telefono ha
    scaricato l'ultima versione pubblicata.
    ============================================================ */
-const APP_VERSION = '2026.12.01d';
+const APP_VERSION = '2026.12.01e';
 const APP_BUILD_NOTE = 'Scontrini: lettura con Groq (gratuito, modello scelto da solo), OCR del telefono solo se Groq non risponde';
 
 /* ============================================================
