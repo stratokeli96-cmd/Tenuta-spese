@@ -549,9 +549,17 @@ function indovinaVoce(desc, st) {
    SCONTRINI: lettura con Groq, OCR locale, analisi prodotti
    ============================================================ */
 const CATEGORIA_FALLBACK = 'Altro';
+/** Un nome prodotto letto da Groq/OCR non supera queste parole (il testo scritto a mano non si tocca). */
+const MAX_PAROLE_PRODOTTO = 4;
+function accorciaNome(s) { return String(s ?? '').replace(/\s+/g, ' ').trim().split(' ').slice(0, MAX_PAROLE_PRODOTTO).join(' '); }
+/** Descrizione di uno scontrino senza negozio: "Scontrino GG/MM" (data AAAA-MM-GG). */
+function etichettaScontrino(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(_str(s && s.data));
+  return m ? 'Scontrino ' + m[3] + '/' + m[2] : 'Scontrino';
+}
 
 /** Istruzioni per leggere uno scontrino. */
-function promptScontrino(categorie) {
+function promptScontrino() {
   return [
     'Sei un lettore esperto di scontrini fiscali italiani. Leggi l\'immagine (o le immagini: sono pagine dello STESSO scontrino) e restituisci SOLO JSON.',
     'Regole:',
@@ -559,12 +567,11 @@ function promptScontrino(categorie) {
     '- Una riga per ogni prodotto acquistato. "prezzo" è l\'importo della riga PRIMA dello sconto (quantità incluse).',
     '- "sconto": importo POSITIVO dello sconto o riduzione stampato sotto quel prodotto (0 se assente). NON restituire righe con importo negativo o a zero.',
     '- "scontoComplessivo": somma di buoni, sconti fedeltà o riduzioni sull\'intero scontrino che non si riferiscono a un prodotto (0 se assenti).',
-    '- Ignora intestazione, P.IVA, IVA, resto, metodo di pagamento, punti fedeltà.',
-    '- "prodotto": nome leggibile e normalizzato in italiano (espandi le abbreviazioni ovvie, niente codici).',
-    '- "categoria": scegli ESATTAMENTE una tra: ' + categorie.join(', ') + '.',
+    '- Ignora intestazione, nome del negozio, P.IVA, IVA, resto, metodo di pagamento, punti fedeltà.',
+    '- "prodotto": nome BREVE e leggibile in italiano, al massimo ' + MAX_PAROLE_PRODOTTO + ' parole (prodotto + marca o tipo essenziale, es. "Latte Parmalat Intero 1L"; espandi le abbreviazioni ovvie, niente codici).',
     '- "data" nel formato YYYY-MM-DD. Se un dato non è leggibile lascia stringa vuota o ometti il campo; non inventare.',
     '- Prezzi come numeri con il punto decimale.',
-    'Forma della risposta: {"negozio": "", "localita": "", "data": "", "totale": 0, "scontoComplessivo": 0, "righe": [{"prodotto": "", "categoria": "", "prezzo": 0, "sconto": 0}]}'
+    'Forma della risposta: {"data": "", "totale": 0, "scontoComplessivo": 0, "righe": [{"prodotto": "", "prezzo": 0, "sconto": 0}]}'
   ].join('\n');
 }
 
@@ -572,8 +579,8 @@ function promptScontrino(categorie) {
  * Risposta di un servizio IA (oggetto o testo JSON, anche con ```fence``` o testo attorno) -> lettura
  * validata dello scontrino. `servizio` compare nei messaggi (es. "Groq").
  */
-function normalizzaRispostaIA(raw, categorie, servizio) {
-  const out = { negozio: '', localita: '', data: '', righe: [], totale: 0, totaleRiportato: null, scontoComplessivo: 0, scontoRipartito: 0, avvisi: [], errori: [] };
+function normalizzaRispostaIA(raw, servizio) {
+  const out = { data: '', righe: [], totale: 0, totaleRiportato: null, scontoComplessivo: 0, scontoRipartito: 0, avvisi: [], errori: [] };
   const nome = _str(servizio) || 'IA';
   let o = raw;
   if (typeof raw === 'string') {
@@ -585,10 +592,7 @@ function normalizzaRispostaIA(raw, categorie, servizio) {
     }
   }
   if (!o || typeof o !== 'object' || Array.isArray(o)) { out.errori.push('Risposta di ' + nome + ' non valida.'); return out; }
-  out.negozio = _str(o.negozio).trim().slice(0, 80);
-  out.localita = _str(o.localita).trim().slice(0, 80);
   out.data = parseDataBanca(o.data);
-  const cat = c => categorie.includes(c) ? c : (categorie.includes(CATEGORIA_FALLBACK) ? CATEGORIA_FALLBACK : categorie[0]);
   let scartate = 0;
   const sc = parseImportoBanca(o.scontoComplessivo);
   out.scontoComplessivo = Number.isFinite(sc) && sc > 0 ? round2(sc) : 0;
@@ -603,7 +607,7 @@ function normalizzaRispostaIA(raw, categorie, servizio) {
   };
   (Array.isArray(o.righe) ? o.righe : []).forEach(r => {
     if (!r || typeof r !== 'object') { scartate++; return; }
-    const prodotto = _str(r.prodotto).replace(/\s+/g, ' ').trim().slice(0, 80);
+    const prodotto = accorciaNome(r.prodotto).slice(0, 80);
     const prezzo = round2(parseImportoBanca(r.prezzo));
     if (Number.isFinite(prezzo) && prezzo < 0) {
       // Riga negativa: sconto del prodotto sopra, o sconto complessivo se non c'è.
@@ -613,7 +617,7 @@ function normalizzaRispostaIA(raw, categorie, servizio) {
       return;
     }
     if (!prodotto || !Number.isFinite(prezzo) || prezzo <= 0) { scartate++; return; }
-    const riga = { prodotto, categoria: cat(_str(r.categoria)), prezzo, prezzoLordo: prezzo, sconto: 0 };
+    const riga = { prodotto, prezzo, prezzoLordo: prezzo, sconto: 0 };
     out.righe.push(riga);
     const raw = r.sconto;
     if (raw !== undefined && raw !== null && _str(raw).trim() !== '' && parseImportoBanca(raw) !== 0) {
@@ -664,13 +668,13 @@ function controlloTotale(somma, totaleRiportato) {
 /* ---------- Groq (API compatibile OpenAI, piano gratuito) ---------- */
 
 /** Corpo per POST /openai/v1/chat/completions: prompt + immagini come data URL, risposta JSON. */
-function costruisciRichiestaGroq(immagini, categorie, modello) {
+function costruisciRichiestaGroq(immagini, modello) {
   return {
     model: _str(modello),
     temperature: 0,
     response_format: { type: 'json_object' },
     messages: [{ role: 'user', content: [
-      { type: 'text', text: promptScontrino(categorie) },
+      { type: 'text', text: promptScontrino() },
       ...(immagini || []).map(i => ({ type: 'image_url', image_url: { url: 'data:' + i.mime + ';base64,' + i.base64 } }))
     ] }]
   };
@@ -782,34 +786,60 @@ function statisticheOcr(casi, n = 20) {
 /** Nome prodotto senza il suffisso "(lordo X − sconto Y)" che l'anteprima aggiunge. */
 function nomeProdottoPulito(s) { return String(s ?? '').replace(/\s*\(lordo [^)]*\)\s*$/i, '').replace(/\s+/g, ' ').trim(); }
 
-/** Aggrega righe prodotto [{prodotto, categoria, prezzo, negozio, data}] per categoria, negozio e prodotto. */
+/** Chiave di raggruppamento di un prodotto: nome pulito, senza maiuscole/accenti/spazi doppi. */
+function chiaveProdotto(nome) { const n = nomeProdottoPulito(nome); return normTesto(n) || n.toLowerCase(); }
+
+/** Aggrega righe prodotto [{prodotto, prezzo, data}] per prodotto. */
 function aggregaProdotti(righe) {
-  const cat = new Map(), neg = new Map(), prod = new Map();
+  const prod = new Map();
   righe.forEach(r => {
     const prezzo = round2(_num(r.prezzo)); if (prezzo <= 0) return;
-    const nome = nomeProdottoPulito(r.prodotto), chiave = normTesto(nome) || nome.toLowerCase();
-    const negozio = _str(r.negozio).trim() || '—', categoria = _str(r.categoria, 'Altro') || 'Altro';
-    const c = cat.get(categoria) || { categoria, totale: 0, n: 0 }; c.totale = round2(c.totale + prezzo); c.n++; cat.set(categoria, c);
-    const n = neg.get(negozio) || { negozio, totale: 0, n: 0 }; n.totale = round2(n.totale + prezzo); n.n++; neg.set(negozio, n);
-    const p = prod.get(chiave) || { chiave, prodotto: nome, categoria, n: 0, totale: 0, min: Infinity, max: 0, ultimo: 0, ultimaData: '', ultimoNegozio: '', negozi: {} };
+    const nome = nomeProdottoPulito(r.prodotto), chiave = chiaveProdotto(r.prodotto);
+    const p = prod.get(chiave) || { chiave, prodotto: nome, n: 0, totale: 0, min: Infinity, max: 0, ultimo: 0, ultimaData: '' };
     p.n++; p.totale = round2(p.totale + prezzo); p.min = Math.min(p.min, prezzo); p.max = Math.max(p.max, prezzo);
-    if (String(r.data) >= p.ultimaData) { p.ultimaData = String(r.data); p.ultimo = prezzo; p.ultimoNegozio = negozio; }
-    const pn = Object.prototype.hasOwnProperty.call(p.negozi, negozio) ? p.negozi[negozio] : { min: Infinity, n: 0 };
-    pn.min = Math.min(pn.min, prezzo); pn.n++;
-    Object.defineProperty(p.negozi, negozio, { value: pn, enumerable: true, writable: true, configurable: true });
+    if (String(r.data) >= p.ultimaData) { p.ultimaData = String(r.data); p.ultimo = prezzo; }
     prod.set(chiave, p);
   });
   const perProdotto = [...prod.values()].sort((a, b) => b.totale - a.totale);
-  const risparmi = perProdotto.filter(p => Object.keys(p.negozi).length >= 2).map(p => {
-    const [nMin, vMin] = Object.entries(p.negozi).sort((a, b) => a[1].min - b[1].min)[0];
-    return { prodotto: p.prodotto, negozioMin: nMin, prezzoMin: vMin.min, negozioUltimo: p.ultimoNegozio, prezzoUltimo: p.ultimo, delta: round2(p.ultimo - vMin.min) };
-  }).filter(x => x.delta > 0.01 && x.negozioMin !== x.negozioUltimo).sort((a, b) => b.delta - a.delta);
-  return {
-    perCategoria: [...cat.values()].sort((a, b) => b.totale - a.totale),
-    perNegozio: [...neg.values()].sort((a, b) => b.totale - a.totale),
-    perProdotto, risparmi,
-    totale: round2([...cat.values()].reduce((a, c) => a + c.totale, 0))
-  };
+  return { perProdotto, totale: round2(perProdotto.reduce((a, p) => a + p.totale, 0)) };
+}
+
+/**
+ * Sezione "prodotti" del backup (derivata, mai importata). `st` è lo stato completo (mesi chiusi con dettaglio).
+ *  riepilogo: per prodotto volte/spesa dal conteggio cumulativo (include i mesi senza righe);
+ *  elenco: tutte le righe disponibili per data; perMese: spesa e prodotti per mese, dal più recente.
+ */
+function sezioneProdotti(st) {
+  const riepMap = new Map();
+  Object.values(st.storicoProdotti || {}).forEach(v => {
+    const k = chiaveProdotto(v.prodotto);
+    const r = riepMap.get(k) || { prodotto: nomeProdottoPulito(v.prodotto), volte: 0, spesaTotale: 0 };
+    r.volte += _num(v.volte); r.spesaTotale = round2(r.spesaTotale + _num(v.spesaTotale));
+    riepMap.set(k, r);
+  });
+  const tot = round2([...riepMap.values()].reduce((a, r) => a + r.spesaTotale, 0));
+  const riepilogo = [...riepMap.values()].filter(r => r.volte > 0).sort((a, b) => b.spesaTotale - a.spesaTotale)
+    .map(r => ({ ...r, prezzoMedio: round2(r.spesaTotale / r.volte), quota: tot > 0 ? round2(r.spesaTotale / tot * 100) : 0 }));
+
+  const mesi = [{ mese: _str(st.meseCorrente), righe: st.righeProdotto || [], scontrini: st.scontrini || [] }]
+    .concat((st.archivioMesi || []).slice().reverse().map(a => ({ mese: _str(a.mese), righe: a.righeProdotto || [], scontrini: a.scontrini || [] })));
+  const elenco = [];
+  const perMese = mesi.map(m => {
+    const g = new Map();
+    m.righe.forEach(r => {
+      const prezzo = round2(_num(r.prezzo)); if (prezzo <= 0) return;
+      const nome = nomeProdottoPulito(r.prodotto);
+      elenco.push({ data: _str(r.data), prodotto: nome, prezzo });
+      const k = chiaveProdotto(r.prodotto), x = g.get(k) || { prodotto: nome, volte: 0, spesa: 0 };
+      x.volte++; x.spesa = round2(x.spesa + prezzo); g.set(k, x);
+    });
+    const prodotti = [...g.values()].sort((a, b) => b.spesa - a.spesa);
+    const dettaglio = prodotti.length > 0;
+    const spesaTotale = dettaglio ? round2(prodotti.reduce((a, x) => a + x.spesa, 0)) : round2(m.scontrini.reduce((a, s) => a + _num(s.totale), 0));
+    return { mese: m.mese, spesaTotale, nProdotti: prodotti.reduce((a, x) => a + x.volte, 0), dettaglio, prodotti };
+  });
+  elenco.sort((a, b) => a.data.localeCompare(b.data));
+  return { riepilogo, elenco, perMese };
 }
 
 /** Importa un oggetto qualunque (nuovo o vecchio schema) e restituisce uno stato valido. */
@@ -854,7 +884,7 @@ if (typeof module !== 'undefined' && module.exports) {
     meseLeggero, separaArchivio, ricomponiArchivio, confrontaMesi,
     parseCSV, parseImportoBanca, parseDataBanca, normTesto, rilevaColonne, estraiMovimentiBanca, trovaDoppione, chiaveRegola, indovinaVoce,
     costruisciRichiestaGroq, testoRispostaGroq, scegliModelloGroq, durataGroqMs, classificaErroreGroq, leggiConfigGroq, aggiornaConfigGroq, leggiPausaGroq, configDaVecchiaIA,
-    promptScontrino, normalizzaRispostaIA, controlloTotale, sommaAttesaLettura, confrontaLetture, statisticheOcr, nomeProdottoPulito, aggregaProdotti,
+    MAX_PAROLE_PRODOTTO, accorciaNome, etichettaScontrino, chiaveProdotto, sezioneProdotti, promptScontrino, normalizzaRispostaIA, controlloTotale, sommaAttesaLettura, confrontaLetture, statisticheOcr, nomeProdottoPulito, aggregaProdotti,
     totaleEntrateExtra, redditoTotale, redditoMese, extraAssegnata, extraDaAssegnare, calcolaAllocazione,
     stIsVoceValida, stIsOrfano, stSpesoMacro, stSpesoVoce, totaleScontrini
   };

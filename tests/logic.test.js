@@ -322,16 +322,18 @@ test('validaStato: regoleBanca ripulite (niente __proto__), origine banca e rif 
 /* ---------------- Scontrini: Groq, OCR, analisi prodotti ---------------- */
 const CATS = ['Ortofrutta', 'Latticini e Uova', 'Altro'];
 
-test('normalizzaRispostaIA: righe valide, categoria ignota -> Altro, scarti e avvisi', () => {
+test('normalizzaRispostaIA: righe valide, scarti e avvisi', () => {
   const raw = '```json\n' + JSON.stringify({ negozio: 'Penny', data: '03/11/2026', totale: 10.5, righe: [
     { prodotto: ' Mele  Golden ', categoria: 'Ortofrutta', prezzo: 2.5 },
     { prodotto: 'Latte', categoria: 'Boh', prezzo: '1,49' },
     { prodotto: 'Sconto', categoria: 'Altro', prezzo: -0.5 },
     { prodotto: '', prezzo: 3 }, 'x'
   ] }) + '\n```';
-  const r = L.normalizzaRispostaIA(raw, CATS, 'Groq');
+  const r = L.normalizzaRispostaIA(raw, 'Groq');
   assert.equal(r.data, '2026-11-03');
-  assert.deepEqual(r.righe.map(x => [x.prodotto, x.categoria, x.prezzo]), [['Mele Golden', 'Ortofrutta', 2.5], ['Latte', 'Altro', 0.99]]);
+  assert.deepEqual(r.righe.map(x => [x.prodotto, x.prezzo]), [['Mele Golden', 2.5], ['Latte', 0.99]]);
+  assert.equal(r.righe[0].categoria, undefined);
+  assert.equal(r.negozio, undefined);
   assert.equal(r.totale, 3.49);                      // la riga "Sconto" −0.5 sotto Latte è il suo sconto
   assert.equal(r.totaleRiportato, 10.5);
   assert.equal(r.avvisi.length, 2);                  // 2 scartate + totale che non torna
@@ -339,7 +341,7 @@ test('normalizzaRispostaIA: righe valide, categoria ignota -> Altro, scarti e av
 });
 
 test('normalizzaRispostaIA: sconto di riga', () => {
-  const r = L.normalizzaRispostaIA({ totale: 0.99, righe: [{ prodotto: 'Latte', prezzo: 1.49, sconto: '0,50' }] }, CATS, 'Groq');
+  const r = L.normalizzaRispostaIA({ totale: 0.99, righe: [{ prodotto: 'Latte', prezzo: 1.49, sconto: '0,50' }] }, 'Groq');
   assert.equal(r.righe[0].prezzo, 0.99);
   assert.equal(r.righe[0].prezzoLordo, 1.49);
   assert.equal(r.righe[0].sconto, 0.5);
@@ -352,13 +354,13 @@ test('normalizzaRispostaIA: sconto >= lordo o non valido ignorato con avviso', (
     { prodotto: 'A', prezzo: 1.49, sconto: 2 },
     { prodotto: 'B', prezzo: 3, sconto: -1 },
     { prodotto: 'C', prezzo: 3, sconto: 'abc' }
-  ] }, CATS, 'Groq');
+  ] }, 'Groq');
   assert.deepEqual(r.righe.map(x => [x.prezzo, x.sconto]), [[1.49, 0], [3, 0], [3, 0]]);
   assert.equal(r.avvisi.length, 3);
 });
 
 test('normalizzaRispostaIA: scontoComplessivo e totale coerente', () => {
-  const r = L.normalizzaRispostaIA({ totale: 4, scontoComplessivo: 1, righe: [{ prodotto: 'A', prezzo: 3 }, { prodotto: 'B', prezzo: 2 }] }, CATS, 'Groq');
+  const r = L.normalizzaRispostaIA({ totale: 4, scontoComplessivo: 1, righe: [{ prodotto: 'A', prezzo: 3 }, { prodotto: 'B', prezzo: 2 }] }, 'Groq');
   assert.equal(r.scontoRipartito, 1);
   assert.equal(r.scontoComplessivo, 0);
   assert.equal(r.totale, 4);                         // prezzi già scontati: il totale è la loro somma
@@ -368,7 +370,7 @@ test('normalizzaRispostaIA: scontoComplessivo e totale coerente', () => {
 });
 
 test('normalizzaRispostaIA: riga negativa come prima riga -> sconto complessivo ripartito', () => {
-  const r = L.normalizzaRispostaIA({ totale: 4, righe: [{ prodotto: 'Buono', prezzo: -1 }, { prodotto: 'A', prezzo: 5 }] }, CATS, 'Groq');
+  const r = L.normalizzaRispostaIA({ totale: 4, righe: [{ prodotto: 'Buono', prezzo: -1 }, { prodotto: 'A', prezzo: 5 }] }, 'Groq');
   assert.equal(r.scontoRipartito, 1);
   assert.equal(r.righe[0].prezzo, 4);
   assert.equal(r.righe.length, 1);
@@ -376,34 +378,49 @@ test('normalizzaRispostaIA: riga negativa come prima riga -> sconto complessivo 
 });
 
 test('normalizzaRispostaIA: scontoComplessivo oltre la somma -> mai negativo, avviso', () => {
-  const r = L.normalizzaRispostaIA({ totale: 2, scontoComplessivo: 9, righe: [{ prodotto: 'A', prezzo: 3 }] }, CATS, 'Groq');
+  const r = L.normalizzaRispostaIA({ totale: 2, scontoComplessivo: 9, righe: [{ prodotto: 'A', prezzo: 3 }] }, 'Groq');
   assert.equal(L.sommaAttesaLettura(r), 0);
   assert.equal(r.avvisi.length, 1);
 });
 
 test('promptScontrino: chiede lordo, sconto e scontoComplessivo', () => {
-  const p = L.promptScontrino(CATS);
+  const p = L.promptScontrino();
   assert.match(p, /"sconto"/);
   assert.match(p, /"scontoComplessivo"/);
 });
 
 test('normalizzaRispostaIA: input non valido -> errori, mai eccezioni', () => {
-  assert.equal(L.normalizzaRispostaIA('non json', CATS, 'Groq').errori.length, 1);
-  assert.equal(L.normalizzaRispostaIA(null, CATS, 'Groq').errori.length, 1);
-  assert.equal(L.normalizzaRispostaIA({ righe: [] }, CATS, 'Groq').errori.length, 1);
-  assert.equal(L.normalizzaRispostaIA({ righe: [{ prodotto: 'a', prezzo: 1 }], totale: 1 }, CATS, 'Groq').avvisi.length, 0);
+  assert.equal(L.normalizzaRispostaIA('non json', 'Groq').errori.length, 1);
+  assert.equal(L.normalizzaRispostaIA(null, 'Groq').errori.length, 1);
+  assert.equal(L.normalizzaRispostaIA({ righe: [] }, 'Groq').errori.length, 1);
+  assert.equal(L.normalizzaRispostaIA({ righe: [{ prodotto: 'a', prezzo: 1 }], totale: 1 }, 'Groq').avvisi.length, 0);
 });
 
-test('promptScontrino: categorie elencate e forma JSON della risposta', () => {
-  const p = L.promptScontrino(CATS);
-  assert.match(p, new RegExp(CATS.join(', ')));
+test('promptScontrino: niente categoria/negozio, nome breve, forma JSON', () => {
+  const p = L.promptScontrino();
+  assert.doesNotMatch(p, /"categoria"|"localita"|"negozio":/);
+  assert.match(p, /al massimo 4 parole/);
   assert.match(p, /"righe": \[\{"prodotto"/);
 });
+
+test('accorciaNome: max 4 parole, spazi normalizzati', () => {
+  assert.equal(L.accorciaNome('  Latte   Parmalat Intero Fresco Alta Qualita 1L '), 'Latte Parmalat Intero Fresco');
+  assert.equal(L.accorciaNome('Pane'), 'Pane');
+});
+test('normalizzaRispostaIA: nome prodotto accorciato a 4 parole', () => {
+  const r = L.normalizzaRispostaIA({ righe: [{ prodotto: 'Biscotti Mulino Bianco Frollini Al Cioccolato 700g', prezzo: 2 }], totale: 2 }, 'Groq');
+  assert.equal(r.righe[0].prodotto, 'Biscotti Mulino Bianco Frollini');
+});
+test('etichettaScontrino: GG/MM, senza negozio', () => {
+  assert.equal(L.etichettaScontrino({ data: '2026-11-30', negozio: 'Penny' }), 'Scontrino 30/11');
+  assert.equal(L.etichettaScontrino({}), 'Scontrino');
+});
+
 test('normalizzaRispostaIA: JSON in mezzo a testo, nome servizio nei messaggi', () => {
-  const r = L.normalizzaRispostaIA('Ecco:\n```json\n{"righe":[{"prodotto":"Latte","prezzo":1.2}],"totale":1.2}\n```\nFine', CATS, 'Groq');
+  const r = L.normalizzaRispostaIA('Ecco:\n```json\n{"righe":[{"prodotto":"Latte","prezzo":1.2}],"totale":1.2}\n```\nFine', 'Groq');
   assert.equal(r.righe.length, 1); assert.equal(r.errori.length, 0);
-  assert.match(L.normalizzaRispostaIA('boh', CATS, 'Groq').errori[0], /Groq/);
-  assert.match(L.normalizzaRispostaIA({ righe: [] }, CATS, 'Groq').errori[0], /Groq/);
+  assert.match(L.normalizzaRispostaIA('boh', 'Groq').errori[0], /Groq/);
+  assert.match(L.normalizzaRispostaIA({ righe: [] }, 'Groq').errori[0], /Groq/);
 });
 test('controlloTotale: ok, diverso con delta, mancante', () => {
   assert.deepEqual(L.controlloTotale(10.1 + 0.2, 10.3), { stato: 'ok', delta: 0 });
@@ -444,28 +461,44 @@ test('statisticheOcr: ultimi n casi, totale corretto', () => {
   assert.equal(L.statisticheOcr([]).accuratezza, null);
 });
 
-test('aggregaProdotti: categorie, negozi, nome pulito, dove costa meno', () => {
+test('aggregaProdotti: per prodotto, nome pulito, maiuscole unite', () => {
   const righe = [
-    { prodotto: 'Latte (lordo 1,80 € − sconto 0,31 €)', categoria: 'Latticini e Uova', prezzo: 1.49, negozio: 'Penny', data: '2026-11-01' },
-    { prodotto: 'LATTE', categoria: 'Latticini e Uova', prezzo: 1.29, negozio: 'Lidl', data: '2026-11-02' },
-    { prodotto: 'Latte', categoria: 'Latticini e Uova', prezzo: 1.59, negozio: 'Penny', data: '2026-11-05' },
-    { prodotto: 'Mele', categoria: 'Ortofrutta', prezzo: 2, negozio: 'Penny', data: '2026-11-05' },
-    { prodotto: 'x', prezzo: 0, negozio: 'Penny' }
+    { prodotto: 'Latte (lordo 1,80 € − sconto 0,31 €)', prezzo: 1.49, data: '2026-11-01' },
+    { prodotto: 'LATTE', prezzo: 1.29, data: '2026-11-02' },
+    { prodotto: 'Latte', prezzo: 1.59, data: '2026-11-05' },
+    { prodotto: 'Mele', categoria: 'vecchia', negozio: 'Penny', prezzo: 2, data: '2026-11-05' },
+    { prodotto: 'x', prezzo: 0 }
   ];
   const a = L.aggregaProdotti(righe);
   assert.equal(a.totale, 6.37);
-  assert.deepEqual(a.perCategoria.map(c => [c.categoria, c.totale, c.n]), [['Latticini e Uova', 4.37, 3], ['Ortofrutta', 2, 1]]);
-  assert.deepEqual(a.perNegozio.map(n => [n.negozio, n.totale]), [['Penny', 5.08], ['Lidl', 1.29]]);
+  assert.deepEqual(a.perCategoria, undefined);
   const latte = a.perProdotto.find(p => p.chiave === 'latte');
-  assert.equal(latte.n, 3); assert.equal(latte.min, 1.29); assert.equal(latte.ultimo, 1.59); assert.equal(latte.ultimoNegozio, 'Penny');
-  assert.deepEqual(a.risparmi.map(r => [r.prodotto, r.negozioMin, r.delta]), [['Latte', 'Lidl', 0.3]]);
+  assert.equal(latte.n, 3); assert.equal(latte.min, 1.29); assert.equal(latte.ultimo, 1.59);
   assert.equal(L.nomeProdottoPulito('Pane  (lordo 2,00 € − sconto 0,50 €)'), 'Pane');
 });
 
-test('aggregaProdotti non si rompe con negozio "__proto__"', () => {
-  const a = L.aggregaProdotti([{ prodotto: 'a', categoria: 'x', prezzo: 1, negozio: '__proto__', data: '2026-01-01' }]);
-  assert.equal(a.perProdotto[0].n, 1);
-  assert.equal(Object.getPrototypeOf(a.perProdotto[0].negozi), Object.prototype);
+test('sezioneProdotti: riepilogo cumulativo, elenco per data, perMese con/senza dettaglio', () => {
+  const st = {
+    meseCorrente: 'Dic 2026',
+    storicoProdotti: {
+      'Latte||Altro': { prodotto: 'Latte', categoria: 'Altro', volte: 2, spesaTotale: 3 },
+      'latte ||Latticini': { prodotto: 'latte ', categoria: 'Latticini', volte: 1, spesaTotale: 1.5 },
+      'Mele||Altro': { prodotto: 'Mele', volte: 1, spesaTotale: 1.5 }
+    },
+    righeProdotto: [{ prodotto: 'Latte', prezzo: 1.5, data: '2026-12-01' }],
+    scontrini: [{ totale: 1.5 }],
+    archivioMesi: [
+      { mese: 'Ott 2026', righeProdotto: [], scontrini: [{ totale: 10 }, { totale: 5 }] },
+      { mese: 'Nov 2026', righeProdotto: [{ prodotto: 'Mele', prezzo: 1.5, data: '2026-11-03' }, { prodotto: 'Latte', prezzo: 1.5, data: '2026-11-02' }], scontrini: [{ totale: 3 }] }
+    ]
+  };
+  const r = L.sezioneProdotti(st);
+  assert.deepEqual(r.riepilogo.map(x => [x.prodotto, x.volte, x.spesaTotale, x.prezzoMedio, x.quota]),
+    [['Latte', 3, 4.5, 1.5, 75], ['Mele', 1, 1.5, 1.5, 25]]);
+  assert.deepEqual(r.elenco.map(x => x.data), ['2026-11-02', '2026-11-03', '2026-12-01']);
+  assert.deepEqual(r.perMese.map(m => [m.mese, m.spesaTotale, m.dettaglio]), [['Dic 2026', 1.5, true], ['Nov 2026', 3, true], ['Ott 2026', 15, false]]);
+  assert.deepEqual(r.perMese[1].prodotti.map(x => [x.prodotto, x.volte, x.spesa]), [['Mele', 1, 1.5], ['Latte', 1, 1.5]]);
+  assert.deepEqual(r.perMese[2].prodotti, []);
 });
 
 test('archivio: le righe prodotto del mese seguono il dettaglio (separa/ricompone)', () => {
@@ -480,11 +513,11 @@ test('archivio: le righe prodotto del mese seguono il dettaglio (separa/ricompon
 /* ---------- Groq ---------- */
 const conf = o => JSON.stringify(o);
 test('costruisciRichiestaGroq: modello, json, prompt e immagini come data URL', () => {
-  const c = L.costruisciRichiestaGroq([{ mime: 'image/jpeg', base64: 'QUJD' }, { mime: 'image/png', base64: 'REVG' }], ['Frutta', 'Altro'], 'm1');
+  const c = L.costruisciRichiestaGroq([{ mime: 'image/jpeg', base64: 'QUJD' }, { mime: 'image/png', base64: 'REVG' }], 'm1');
   assert.equal(c.model, 'm1'); assert.equal(c.temperature, 0);
   assert.deepEqual(c.response_format, { type: 'json_object' });
   const p = c.messages[0].content;
-  assert.equal(p[0].type, 'text'); assert.match(p[0].text, /Frutta, Altro/);
+  assert.equal(p[0].type, 'text'); assert.match(p[0].text, /scontrini fiscali/);
   assert.deepEqual(p.slice(1).map(x => x.image_url.url), ['data:image/jpeg;base64,QUJD', 'data:image/png;base64,REVG']);
 });
 test('testoRispostaGroq: stringa, array di parti, vuoto', () => {
@@ -568,4 +601,12 @@ test('scegliModelloGroq: anche tra i modelli con campo esplicito valgono le pref
     { id: 'meta-llama/llama-4-scout-17b-16e-instruct', input_modalities: ['text', 'image'] }
   ];
   assert.equal(L.scegliModelloGroq(el), 'meta-llama/llama-4-scout-17b-16e-instruct');
+});
+
+test('importaStato: la sezione "prodotti" del backup è ignorata, vecchi campi categoria/negozio restano leggibili', () => {
+  const r = L.importaStato({ ...L.copiaProfonda(L.STATO_DEFAULT), prodotti: { riepilogo: [{ prodotto: 'x' }] },
+    scontrini: [{ id: 's', data: '2026-11-01', negozio: 'Penny', totale: 3 }], righeProdotto: [{ id: 'r', scontrinoId: 's', prodotto: 'Latte', categoria: 'Altro', prezzo: 3 }] });
+  assert.equal(r.prodotti, undefined);
+  assert.equal(r.scontrini[0].negozio, 'Penny');
+  assert.equal(r.righeProdotto[0].prodotto, 'Latte');
 });
