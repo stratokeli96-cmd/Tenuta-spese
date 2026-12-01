@@ -1781,12 +1781,18 @@ table.data tbody tr { transition: background var(--t-fast); }
       <div class="widget" style="margin-bottom: var(--sp-lg);">
         <div class="section-title">Budget per macro</div>
         <div id="macro-budget-editor"></div>
-        <button class="btn btn-primary" id="btn-salva-macro" style="margin-top: 12px;">Salva budget</button>
       </div>
 
       <div class="widget" style="margin-bottom: var(--sp-lg);">
         <div class="section-title">Voci per macro</div>
         <div id="voci-editor"></div>
+      </div>
+
+      <div class="widget" style="margin-bottom: var(--sp-lg);">
+        <div class="section-title">Suggerimento dallo storico</div>
+        <p style="color: var(--text-muted); font-size: 12px; margin-bottom: 10px;">Calcola il costo medio mensile reale di ogni voce dai mesi chiusi (la finestra si allunga man mano che la storia cresce) e propone i budget interni di ogni macro. Le voci con il lucchetto e quelle senza storico restano ferme. Non cambia nulla finché non applichi.</p>
+        <button class="btn btn-secondary" id="btn-suggerimento">Calcola suggerimento</button>
+        <div id="suggerimento-corpo" style="margin-top: 12px;"></div>
       </div>
 
       <div class="widget">
@@ -2026,6 +2032,11 @@ table.data tbody tr { transition: background var(--t-fast); }
       <div class="form-group"><label class="form-label">Wants €</label><input type="number" step="0.01" min="0" id="al-wants" /></div>
       <div class="form-group"><label class="form-label">Savings €</label><input type="number" step="0.01" min="0" id="al-savings" /></div>
     </div>
+    <div class="form-row" style="grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 6px;">
+      <div class="form-group"><label class="form-label">Needs %</label><input type="number" step="0.1" min="0" max="100" id="alp-needs" /></div>
+      <div class="form-group"><label class="form-label">Wants %</label><input type="number" step="0.1" min="0" max="100" id="alp-wants" /></div>
+      <div class="form-group"><label class="form-label">Savings %</label><input type="number" step="0.1" min="0" max="100" id="alp-savings" /></div>
+    </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
       <button class="btn btn-ghost" id="al-503020">Dividi 50/30/20</button>
       <button class="btn btn-ghost" id="al-tutto-savings">Tutto in Savings</button>
@@ -2066,7 +2077,7 @@ table.data tbody tr { transition: background var(--t-fast); }
    in sw.js: serve a verificare da Impostazioni se il telefono ha
    scaricato l'ultima versione pubblicata.
    ============================================================ */
-const APP_VERSION = '2026.12.01b';
+const APP_VERSION = '2026.12.01c';
 const APP_BUILD_NOTE = 'Scontrini: lettura con Groq (gratuito, modello scelto da solo), OCR del telefono solo se Groq non risponde';
 
 /* ============================================================
@@ -2150,15 +2161,13 @@ ensureQuotePct();
 
 function recalibraDaPercentuali(nuovoReddito) {
   stato.reddito = Number(nuovoReddito) || 0;
+  const bm = budgetDaQuote(stato.reddito, { needs: stato.macros.needs.quotaPct || 0, wants: stato.macros.wants.quotaPct || 0, savings: stato.macros.savings.quotaPct || 0 });
   ['needs','wants','savings'].forEach(id => {
     const m = stato.macros[id];
-    m.budget = Math.round(stato.reddito * (m.quotaPct || 0) / 100);
-    const totVociPct = m.voci.reduce((a, v) => a + (Number(v.quotaPct) || 0), 0);
-    m.voci.forEach(v => {
-      v.budget = totVociPct > 0
-        ? Math.round(m.budget * ((Number(v.quotaPct) || 0) / totVociPct))
-        : 0;
-    });
+    m.budget = bm[id];
+    const q = {}; m.voci.forEach(v => { q[v.id] = Number(v.quotaPct) || 0; });
+    const bv = budgetDaQuote(m.budget, q);
+    m.voci.forEach(v => { v.budget = bv[v.id]; });
   });
 }
 
@@ -2652,8 +2661,16 @@ function apriAllocazione(id) {
   allocId = id;
   document.getElementById('alloc-info').textContent = (e.descrizione || 'Entrata extra') + ' · ' + fmt(e.importo) + '. Lascia vuoto ciò che vuoi tenere "da assegnare".';
   MACRO_IDS_UI.forEach(m => { document.getElementById('al-' + m).value = e.alloc[m] || ''; });
+  aggiornaPercentualiAllocazione();
   aggiornaRestoAllocazione();
   document.getElementById('modal-alloc').classList.add('active');
+}
+function aggiornaPercentualiAllocazione() {
+  const e = stato.entrateExtra.find(x => x.id === allocId); if (!e || !(e.importo > 0)) return;
+  MACRO_IDS_UI.forEach(m => {
+    const v = parseFloat(document.getElementById('al-' + m).value);
+    document.getElementById('alp-' + m).value = v > 0 ? round2(v / e.importo * 100) : '';
+  });
 }
 function leggiAllocazione() {
   const a = {};
@@ -2671,19 +2688,30 @@ function aggiornaRestoAllocazione() {
     el.textContent = resto > 0 ? 'Restano da assegnare ' + fmt(resto) + '.' : 'Tutta l\'entrata è ripartita.';
   } catch (err) { el.style.color = 'var(--danger)'; el.textContent = 'Attenzione: ' + err.message + '.'; }
 }
-MACRO_IDS_UI.forEach(m => document.getElementById('al-' + m).addEventListener('input', aggiornaRestoAllocazione));
+MACRO_IDS_UI.forEach(m => document.getElementById('al-' + m).addEventListener('input', () => { aggiornaPercentualiAllocazione(); aggiornaRestoAllocazione(); }));
+MACRO_IDS_UI.forEach(m => document.getElementById('alp-' + m).addEventListener('input', () => {
+  const e = stato.entrateExtra.find(x => x.id === allocId); if (!e) return;
+  const pct = {}; MACRO_IDS_UI.forEach(k => { pct[k] = parseFloat(document.getElementById('alp-' + k).value) || 0; });
+  try {
+    const a = allocDaPercentuali(e.importo, pct);
+    MACRO_IDS_UI.forEach(k => { document.getElementById('al-' + k).value = a[k] || ''; });
+    aggiornaRestoAllocazione();
+  } catch (err) { const el = document.getElementById('alloc-resto'); el.style.color = 'var(--danger)'; el.textContent = 'Attenzione: ' + err.message + '.'; }
+}));
 document.getElementById('al-503020').addEventListener('click', () => {
   const e = stato.entrateExtra.find(x => x.id === allocId); if (!e) return;
   const n = round2(e.importo * 0.5), w = round2(e.importo * 0.3);
   document.getElementById('al-needs').value = n;
   document.getElementById('al-wants').value = w;
   document.getElementById('al-savings').value = round2(e.importo - n - w);
+  aggiornaPercentualiAllocazione();
   aggiornaRestoAllocazione();
 });
 document.getElementById('al-tutto-savings').addEventListener('click', () => {
   const e = stato.entrateExtra.find(x => x.id === allocId); if (!e) return;
   document.getElementById('al-needs').value = 0; document.getElementById('al-wants').value = 0;
   document.getElementById('al-savings').value = e.importo;
+  aggiornaPercentualiAllocazione();
   aggiornaRestoAllocazione();
 });
 document.getElementById('al-cancel').addEventListener('click', () => document.getElementById('modal-alloc').classList.remove('active'));
@@ -5476,60 +5504,123 @@ function renderImpostazioni() {
     btnAgg.addEventListener('click', forzaAggiornamentoApp);
   }
 
+  renderEditorMacro();
+  renderEditorVoci();
+}
+
+/* ---------- Budget a percentuali (macro e voci) ---------- */
+let prelevaDa = ['wants'];   // macro da cui prelevare la differenza (proposta principale: Wants)
+const IDS_MACRO = ['needs', 'wants', 'savings'];
+/** Quote macro normalizzate a somma 100,0 (risoluzione 0,1). */
+function quoteMacro() {
+  const q = budgetDaQuote(1000, { needs: stato.macros.needs.quotaPct || 0, wants: stato.macros.wants.quotaPct || 0, savings: stato.macros.savings.quotaPct || 0 });
+  return { needs: q.needs / 10, wants: q.wants / 10, savings: q.savings / 10 };
+}
+function renderEditorMacro() {
   const be = document.getElementById('macro-budget-editor');
+  const q = quoteMacro();
   be.innerHTML = `
-    <p style="color: var(--text-muted); font-size: 12px; margin-bottom: 12px;">
-      Modifica il budget assoluto: la <strong>quota %</strong> verrà ricalcolata in base al reddito corrente (${fmt(stato.reddito)}) e usata per la ricalibrazione al cambio mese.
+    <p style="color: var(--text-muted); font-size: 12px; margin-bottom: 10px;">
+      Le quote sommano sempre 100%. Quando ne cambi una, la differenza viene presa (o restituita) alle macro spuntate qui sotto, in proporzione. Proposta principale: Wants.
     </p>
-  ` + ['needs','wants','savings'].map(id => {
-    const m = stato.macros[id];
-    const pct = (m.quotaPct || 0).toFixed(1);
-    return `
+    <div style="display:flex; gap:14px; flex-wrap:wrap; margin-bottom:12px; font-size:13px;">
+      <span style="color:var(--text-muted);">Preleva da:</span>
+      ${IDS_MACRO.map(id => `<label style="display:flex; gap:6px; align-items:center;"><input type="checkbox" class="preleva-chk" value="${id}" ${prelevaDa.includes(id) ? 'checked' : ''} /> ${escapeHtml(stato.macros[id].nome)}</label>`).join('')}
+    </div>
+  ` + IDS_MACRO.map(id => `
       <div class="form-row" style="margin-bottom: 8px; grid-template-columns: 2fr 1fr;">
         <div class="form-group">
-          <label class="form-label">${escapeHtml(m.nome)} — budget €</label>
-          <input type="number" step="1" min="0" data-mid="${id}" class="macro-budget-input" value="${m.budget}" />
+          <label class="form-label">${escapeHtml(stato.macros[id].nome)} — quota %</label>
+          <input type="number" step="0.1" min="0" max="100" data-mid="${id}" class="macro-pct-input" value="${q[id]}" />
         </div>
         <div class="form-group">
-          <label class="form-label">Quota %</label>
-          <input type="text" value="${pct}%" readonly style="background: var(--bg-elev); color: var(--text-muted);" />
+          <label class="form-label">Budget</label>
+          <input type="text" id="macro-eur-${id}" value="${fmt(stato.macros[id].budget)}" readonly style="background: var(--bg-elev); color: var(--text-muted);" />
         </div>
-      </div>
-    `;
-  }).join('');
-
+      </div>`).join('') + `<p style="font-size:12px; color:var(--text-muted);">Reddito ${fmt(stato.reddito)} · totale quote 100%</p>`;
+  be.querySelectorAll('.preleva-chk').forEach(c => c.addEventListener('change', () => {
+    prelevaDa = [...be.querySelectorAll('.preleva-chk')].filter(x => x.checked).map(x => x.value);
+  }));
+  be.querySelectorAll('.macro-pct-input').forEach(inp => inp.addEventListener('change', () => {
+    const mid = inp.dataset.mid;
+    let da = prelevaDa.filter(x => x !== mid);
+    if (!da.length) da = IDS_MACRO.filter(x => x !== mid);
+    try {
+      const nuove = riequilibraQuote(quoteMacro(), mid, parseFloat(inp.value), da);
+      IDS_MACRO.forEach(id => { stato.macros[id].quotaPct = nuove[id]; });
+      recalibraDaPercentuali(stato.reddito);
+      salvaStato();
+      IDS_MACRO.forEach(id => {
+        be.querySelector(`.macro-pct-input[data-mid="${id}"]`).value = nuove[id];
+        document.getElementById('macro-eur-' + id).value = fmt(stato.macros[id].budget);
+      });
+      renderEditorVoci();
+      renderDashboard();
+    } catch (err) {
+      toast('Quota non applicata: ' + err.message + '.', 'warning', 5000);
+      inp.value = quoteMacro()[mid];
+    }
+  }));
+}
+function renderEditorVoci() {
   const ve = document.getElementById('voci-editor');
-  ve.innerHTML = ['needs','wants','savings'].map(id => {
+  ve.innerHTML = IDS_MACRO.map(id => {
     const m = stato.macros[id];
     return `
       <div style="margin-bottom: 20px;">
         <div style="font-family: var(--font-display); font-size: 18px; margin-bottom: 8px; display:flex; align-items:center; gap:10px;">
           <span style="width:10px; height:10px; border-radius:50%; background:${MACRO_COLOR[id]};"></span>
-          ${escapeHtml(m.nome)}
+          ${escapeHtml(m.nome)} · ${fmt(m.budget)}
           <span style="color:var(--text-dim); font-size:10px; letter-spacing:0.1em; text-transform:uppercase;">${m.voci.length} voci</span>
         </div>
         <div class="voci-list" data-mid="${id}">
           ${m.voci.map((v, idx) => `
-            <div class="form-row" style="margin-bottom: 6px; grid-template-columns: 2fr 1fr 40px;">
+            <div class="form-row" style="margin-bottom: 6px; grid-template-columns: 2fr 1fr 44px 40px; align-items:center;">
               <input type="text" class="voce-nome" data-mid="${id}" data-idx="${idx}" value="${escapeHtml(v.nome)}" placeholder="Nome voce" />
               <input type="number" class="voce-budget" data-mid="${id}" data-idx="${idx}" step="1" min="0" value="${v.budget}" placeholder="Budget" />
+              <label title="Blocca: il riequilibrio non tocca questa voce" style="display:flex; justify-content:center; font-size:16px; cursor:pointer;"><input type="checkbox" class="voce-lock" data-mid="${id}" data-idx="${idx}" ${v.bloccata ? 'checked' : ''} style="display:none;" /><span class="lock-ico">${v.bloccata ? '🔒' : '🔓'}</span></label>
               <button class="btn-icon-danger voce-del" data-mid="${id}" data-idx="${idx}" title="Elimina">×</button>
             </div>
           `).join('')}
         </div>
         <div style="display:flex; gap:8px; margin-top:8px;">
           <button class="btn btn-ghost voce-add" data-mid="${id}">+ Aggiungi voce</button>
-          <button class="btn btn-secondary voce-save" data-mid="${id}">Salva voci ${escapeHtml(m.nome)}</button>
+          <button class="btn btn-secondary voce-save" data-mid="${id}">Salva nomi ${escapeHtml(m.nome)}</button>
         </div>
       </div>
     `;
   }).join('');
 
+  /** Riallinea quotaPct delle voci al loro peso nel budget della macro. */
+  const riallinea = m => { const tot = m.voci.reduce((a, v) => a + (v.budget || 0), 0); m.voci.forEach(v => { v.quotaPct = tot > 0 ? (v.budget / tot) * 100 : 0; }); };
+  ve.querySelectorAll('.voce-budget').forEach(inp => inp.addEventListener('change', () => {
+    const mid = inp.dataset.mid, m = stato.macros[mid], voce = m.voci[parseInt(inp.dataset.idx)];
+    try {
+      const nuovi = riequilibraVoci(m.voci, voce.id, parseFloat(inp.value) || 0);
+      m.voci.forEach((v, i) => {
+        v.budget = nuovi[v.id];
+        const campo = ve.querySelector(`.voce-budget[data-mid="${mid}"][data-idx="${i}"]`);
+        if (campo) campo.value = v.budget;
+      });
+      riallinea(m);
+      salvaStato();
+    } catch (err) {
+      toast('Voce non modificata: ' + err.message + '.', 'warning', 5000);
+      inp.value = voce.budget;
+    }
+  }));
+  ve.querySelectorAll('.voce-lock').forEach(chk => chk.addEventListener('change', () => {
+    const voce = stato.macros[chk.dataset.mid].voci[parseInt(chk.dataset.idx)];
+    voce.bloccata = chk.checked ? true : undefined;
+    if (!chk.checked) delete voce.bloccata;
+    chk.nextElementSibling.textContent = chk.checked ? '🔒' : '🔓';
+    salvaStato();
+  }));
   ve.querySelectorAll('.voce-add').forEach(btn => btn.addEventListener('click', () => {
     const mid = btn.dataset.mid;
-    stato.macros[mid].voci.push({ id: 'voce-' + uid(), nome: 'Nuova voce', budget: 0 });
+    stato.macros[mid].voci.push({ id: 'voce-' + uid(), nome: 'Nuova voce', budget: 0, quotaPct: 0 });
     salvaStato();
-    renderImpostazioni();
+    renderEditorVoci();
   }));
   ve.querySelectorAll('.voce-del').forEach(btn => btn.addEventListener('click', () => {
     const mid = btn.dataset.mid;
@@ -5538,10 +5629,17 @@ function renderImpostazioni() {
       toast('La voce Alimentari riceve gli scontrini e non può essere eliminata (puoi rinominarla).', 'warning', 5000);
       return;
     }
-    apriModal('Eliminare la voce?', 'I movimenti che la usavano resteranno ma diventeranno orfani (riassegnabili al prossimo cambio mese).', () => {
-      stato.macros[mid].voci.splice(idx, 1);
+    apriModal('Eliminare la voce?', 'I movimenti che la usavano resteranno ma diventeranno orfani (riassegnabili al prossimo cambio mese). Il suo budget viene redistribuito sulle altre voci della macro.', () => {
+      const m = stato.macros[mid];
+      m.voci.splice(idx, 1);
+      if (m.voci.length) {
+        const q = {}; m.voci.forEach(v => { q[v.id] = v.budget || 0; });
+        const nb = budgetDaQuote(m.budget, q);
+        m.voci.forEach(v => { v.budget = nb[v.id]; });
+        riallinea(m);
+      }
       salvaStato();
-      renderImpostazioni();
+      renderEditorVoci();
     });
   }));
   ve.querySelectorAll('.voce-save').forEach(btn => btn.addEventListener('click', () => {
@@ -5550,20 +5648,58 @@ function renderImpostazioni() {
       const idx = parseInt(inp.dataset.idx);
       if (stato.macros[mid].voci[idx]) stato.macros[mid].voci[idx].nome = inp.value.trim() || 'Voce';
     });
-    ve.querySelectorAll(`.voce-budget[data-mid="${mid}"]`).forEach(inp => {
-      const idx = parseInt(inp.dataset.idx);
-      if (stato.macros[mid].voci[idx]) stato.macros[mid].voci[idx].budget = parseFloat(inp.value) || 0;
-    });
-    // riallinea quotaPct delle voci come proporzione interna del budget macro
-    const m = stato.macros[mid];
-    const tot = m.voci.reduce((a, v) => a + (v.budget || 0), 0);
-    m.voci.forEach(v => {
-      v.quotaPct = tot > 0 ? (v.budget / tot) * 100 : 0;
-    });
     salvaStato();
-    toast('Voci salvate. Quote interne ricalcolate.', 'success');
+    toast('Nomi salvati.', 'success');
   }));
 }
+
+/* ---------- Suggerimento dallo storico ---------- */
+let suggerimento = null;   // { proposte: {macroId: {voceId: budget}}, mesi }
+document.getElementById('btn-suggerimento').addEventListener('click', async () => {
+  const box = document.getElementById('suggerimento-corpo');
+  box.textContent = 'Calcolo…';
+  let completo = stato;
+  try { if (Archivio.ok) completo = ricomponiArchivio(stato, await Archivio.tutti()); }
+  catch (e) { box.innerHTML = '<div class="empty-state">Lettura archivio non riuscita.</div>'; return; }
+  const { medie, mesi } = costoMedioVoci(completo);
+  const proposte = {};
+  IDS_MACRO.forEach(id => {
+    const m = stato.macros[id];
+    const perVoce = {}; m.voci.forEach(v => { perVoce[v.id] = medie[id + '/' + v.id]; });
+    proposte[id] = suggerisciVoci(m, perVoce);
+  });
+  suggerimento = { proposte };
+  const cambia = IDS_MACRO.some(id => stato.macros[id].voci.some(v => proposte[id][v.id] !== v.budget));
+  box.innerHTML = `<p style="font-size:12px; color:${mesi < 6 ? 'var(--warning)' : 'var(--text-muted)'}; margin-bottom:10px;">Basato su ${mesi} ${mesi === 1 ? 'mese chiuso' : 'mesi chiusi'}${mesi < 6 ? ': poca storia, il suggerimento sarà più preciso con il tempo' : ''}.</p>`
+    + IDS_MACRO.map(id => {
+      const m = stato.macros[id];
+      return `<div style="margin-bottom:14px;"><div style="font-weight:600; margin-bottom:6px;">${escapeHtml(m.nome)} · ${fmt(m.budget)}</div>`
+        + m.voci.map(v => {
+          const med = medie[id + '/' + v.id];
+          const fisso = v.bloccata ? '🔒 ' : (med ? '' : '· nessuno storico ');
+          return `<div style="display:grid; grid-template-columns:1fr auto auto auto; gap:10px; font-size:13px; padding:3px 0;">
+            <span>${v.bloccata ? '🔒 ' : ''}${escapeHtml(v.nome)}${!v.bloccata && !med ? ' <span style="color:var(--text-dim);">(nessuno storico)</span>' : ''}</span>
+            <span class="num" style="color:var(--text-muted);">${fmt(v.budget)}</span>
+            <span class="num" style="color:var(--text-muted);">${med ? 'media ' + fmt(med) : '—'}</span>
+            <span class="num"><strong>${fmt(proposte[id][v.id])}</strong></span></div>`;
+        }).join('') + '</div>';
+    }).join('')
+    + (cambia ? '<button class="btn btn-primary" id="btn-applica-suggerimento">Applica suggerimento</button>' : '<p style="font-size:13px; color:var(--text-muted);">I budget attuali coincidono già con il suggerimento.</p>');
+  const ap = document.getElementById('btn-applica-suggerimento');
+  if (ap) ap.addEventListener('click', () => {
+    IDS_MACRO.forEach(id => {
+      const m = stato.macros[id];
+      m.voci.forEach(v => { v.budget = suggerimento.proposte[id][v.id]; });
+      const tot = m.voci.reduce((a, v) => a + (v.budget || 0), 0);
+      m.voci.forEach(v => { v.quotaPct = tot > 0 ? (v.budget / tot) * 100 : 0; });
+    });
+    salvaStato();
+    toast('Suggerimento applicato.', 'success');
+    box.innerHTML = '';
+    renderEditorVoci();
+    renderDashboard();
+  });
+});
 
 /* ---------- Impostazioni IA e casi di prova ---------- */
 let groqSenzaModello = false;   // l'ultima Prova non ha trovato modelli che leggono immagini (solo sessione)
@@ -5662,19 +5798,6 @@ document.getElementById('btn-salva-generali').addEventListener('click', () => {
   if (m) stato.meseCorrente = m;
   salvaStato();
   toast('Impostazioni salvate.', 'success');
-  renderDashboard();
-});
-
-document.getElementById('btn-salva-macro').addEventListener('click', () => {
-  document.querySelectorAll('.macro-budget-input').forEach(inp => {
-    const mid = inp.dataset.mid;
-    const b = parseFloat(inp.value) || 0;
-    stato.macros[mid].budget = b;
-    // aggiorna quotaPct in base al reddito corrente
-    stato.macros[mid].quotaPct = stato.reddito > 0 ? (b / stato.reddito) * 100 : 0;
-  });
-  salvaStato();
-  toast('Budget aggiornati. Percentuali ricalcolate dal reddito corrente.', 'success');
   renderDashboard();
 });
 
