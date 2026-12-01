@@ -45,6 +45,8 @@ const STATO_DEFAULT = {
   archivioMesi: [],
   entrateExtra: [],
   regoleBanca: {},
+  usoVoci: {},
+  ricorrenti: [],
   saldoRiportato: { needs:0, wants:0, savings:0 }
 };
 
@@ -249,6 +251,20 @@ function validaStato(input) {
     return { id: _str(e.id) || uid(), data: _str(e.data), descrizione: _str(e.descrizione), importo, alloc,
       ...(e.rif ? { rif: _str(e.rif).slice(0, 120) } : {}) };
   }).filter(e => e.importo > 0);
+
+  out.usoVoci = {};
+  if (d.usoVoci && typeof d.usoVoci === 'object' && !Array.isArray(d.usoVoci)) {
+    Object.keys(d.usoVoci).slice(0, 500).forEach(k => {
+      const n = Math.floor(_num(d.usoVoci[k], 0));
+      if (!/^(needs|wants|savings)\/[^/]{1,80}$/.test(k) || k.includes('__proto__') || !(n > 0)) return;
+      Object.defineProperty(out.usoVoci, k, { value: n, enumerable: true, writable: true, configurable: true });
+    });
+  }
+  out.ricorrenti = _arrObj(d.ricorrenti).slice(0, 100).map(r => ({
+    id: _str(r.id) || uid(), macro: _str(r.macro), voce: _str(r.voce).slice(0, 80),
+    importo: round2(_num(r.importo)), descrizione: _str(r.descrizione).slice(0, 80),
+    giorno: Math.min(31, Math.max(1, Math.floor(_num(r.giorno, 1))))
+  })).filter(r => MACRO_IDS.includes(r.macro) && r.voce && r.importo > 0);
 
   out.regoleBanca = {};
   if (d.regoleBanca && typeof d.regoleBanca === 'object' && !Array.isArray(d.regoleBanca)) {
@@ -985,6 +1001,41 @@ function suggerisciVoci(macro, medie) {
   return { ...out, ..._distribuisciIntero(resto, liberi) };
 }
 
+
+/* ============================================================
+   REGISTRAZIONE RAPIDA E RICORRENTI
+   ============================================================ */
+/** Le voci più usate (max n), solo tra quelle esistenti; se mancano si riempie con le prime di Needs e Wants. */
+function vociFrequenti(st, n = 6) {
+  let uso = st.usoVoci && Object.keys(st.usoVoci).length ? st.usoVoci : null;
+  if (!uso) { uso = {}; (st.movimenti || []).forEach(m => { const k = m.macro + '/' + m.voce; uso[k] = (uso[k] || 0) + 1; }); }
+  const esiste = (macro, voce) => !!(st.macros[macro] && st.macros[macro].voci.some(v => v.id === voce));
+  const out = [], visti = new Set();
+  Object.keys(uso).map(k => [k, _num(uso[k])]).sort((a, b) => b[1] - a[1]).forEach(([k]) => {
+    const i = k.indexOf('/'), macro = k.slice(0, i), voce = k.slice(i + 1);
+    if (out.length < n && esiste(macro, voce) && !visti.has(k)) { visti.add(k); out.push({ macro, voce }); }
+  });
+  ['needs', 'wants'].forEach(macro => ((st.macros[macro] || {}).voci || []).forEach(v => {
+    const k = macro + '/' + v.id;
+    if (out.length < n && !visti.has(k)) { visti.add(k); out.push({ macro, voce: v.id }); }
+  }));
+  return out;
+}
+/** Ricorrenti non ancora registrate questo mese, con la data (giorno limitato alla lunghezza del mese di `oggiISO`). */
+function ricorrentiDaAggiungere(st, oggiISO) {
+  const m = /^(\d{4})-(\d{2})-\d{2}/.exec(_str(oggiISO));
+  if (!m) return [];
+  const anno = Number(m[1]), mese = Number(m[2]);
+  const giorni = new Date(anno, mese, 0).getDate();
+  const fatte = new Set((st.movimenti || []).map(x => x.rif).filter(Boolean));
+  return (st.ricorrenti || []).filter(r => !fatte.has('ric:' + r.id)).map(r => ({
+    ricorrente: r, data: m[1] + '-' + m[2] + '-' + String(Math.min(r.giorno, giorni)).padStart(2, '0')
+  }));
+}
+function movimentoDaRicorrente(r, data) {
+  return { id: uid(), data, macro: r.macro, voce: r.voce, importo: round2(r.importo), descrizione: r.descrizione || '', origine: 'manuale', rif: 'ric:' + r.id };
+}
+
 /** Voce che riceve gli scontrini OCR: non eliminabile. */
 const VOCE_SCONTRINI = 'alimentari';
 
@@ -998,6 +1049,6 @@ if (typeof module !== 'undefined' && module.exports) {
     MAX_PAROLE_PRODOTTO, accorciaNome, etichettaScontrino, chiaveProdotto, sezioneProdotti, promptScontrino, normalizzaRispostaIA, controlloTotale, sommaAttesaLettura, confrontaLetture, statisticheOcr, nomeProdottoPulito, aggregaProdotti,
     totaleEntrateExtra, redditoTotale, redditoMese, extraAssegnata, extraDaAssegnare, calcolaAllocazione,
     stIsVoceValida, stIsOrfano, stSpesoMacro, stSpesoVoce, totaleScontrini,
-    riequilibraQuote, budgetDaQuote, riequilibraVoci, allocDaPercentuali, costoMedioVoci, suggerisciVoci
+    vociFrequenti, ricorrentiDaAggiungere, movimentoDaRicorrente, riequilibraQuote, budgetDaQuote, riequilibraVoci, allocDaPercentuali, costoMedioVoci, suggerisciVoci
   };
 }

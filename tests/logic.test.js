@@ -692,3 +692,45 @@ test('costoMedioVoci: media mensile delle spese di voci eliminate, per macro', (
   const r = L.costoMedioVoci(st);
   assert.deepEqual(r.eliminate, { wants: 30 });          // (40+20)/2; needs non ha voci eliminate
 });
+
+/* ---------------- Registrazione rapida e ricorrenti ---------------- */
+const statoRapido = (o = {}) => ({ ...L.copiaProfonda(L.STATO_DEFAULT), ...o });
+test('vociFrequenti: per uso decrescente, solo voci esistenti, max n, riempie con Needs/Wants', () => {
+  const st = statoRapido({ usoVoci: { ['wants/' + L.STATO_DEFAULT.macros.wants.voci[1].id]: 5, 'needs/inesistente': 9, ['needs/' + L.STATO_DEFAULT.macros.needs.voci[2].id]: 7 } });
+  const f = L.vociFrequenti(st, 4);
+  assert.equal(f.length, 4);
+  assert.deepEqual(f[0], { macro: 'needs', voce: L.STATO_DEFAULT.macros.needs.voci[2].id });
+  assert.deepEqual(f[1], { macro: 'wants', voce: L.STATO_DEFAULT.macros.wants.voci[1].id });
+  assert.ok(!f.some(x => x.voce === 'inesistente'));
+  assert.equal(new Set(f.map(x => x.macro + '/' + x.voce)).size, 4);
+});
+test('vociFrequenti: senza usoVoci parte dai movimenti del mese', () => {
+  const v = L.STATO_DEFAULT.macros.wants.voci[3].id;
+  const st = statoRapido({ movimenti: [{ macro: 'wants', voce: v, importo: 1 }, { macro: 'wants', voce: v, importo: 2 }] });
+  assert.deepEqual(L.vociFrequenti(st, 1), [{ macro: 'wants', voce: v }]);
+});
+test('ricorrentiDaAggiungere: giorno limitato al mese, niente doppioni', () => {
+  const st = statoRapido({
+    ricorrenti: [{ id: 'r1', macro: 'needs', voce: 'utenze', importo: 50, descrizione: 'Gas', giorno: 31 }, { id: 'r2', macro: 'needs', voce: 'utenze', importo: 20, descrizione: 'Acqua', giorno: 5 }],
+    movimenti: [{ macro: 'needs', voce: 'utenze', importo: 20, rif: 'ric:r2' }]
+  });
+  const r = L.ricorrentiDaAggiungere(st, '2026-02-10');
+  assert.deepEqual(r.map(x => [x.ricorrente.id, x.data]), [['r1', '2026-02-28']]);
+  assert.deepEqual(L.ricorrentiDaAggiungere(statoRapido(), '2026-02-10'), []);
+});
+test('movimentoDaRicorrente: importo, rif anti-doppione, origine manuale', () => {
+  const m = L.movimentoDaRicorrente({ id: 'r1', macro: 'needs', voce: 'utenze', importo: 49.999, descrizione: 'Gas', giorno: 3 }, '2026-02-03');
+  assert.deepEqual([m.data, m.macro, m.voce, m.importo, m.descrizione, m.rif, m.origine], ['2026-02-03', 'needs', 'utenze', 50, 'Gas', 'ric:r1', 'manuale']);
+  assert.ok(m.id);
+});
+test('importaStato: usoVoci e ricorrenti validati, backup vecchi senza questi campi ok', () => {
+  const d = L.copiaProfonda(L.STATO_DEFAULT);
+  d.usoVoci = { 'needs/x': 3, 'bad': 'a', '__proto__': 1 };
+  d.ricorrenti = [{ id: 'r', macro: 'needs', voce: 'utenze', importo: '12.5', descrizione: 'Gas', giorno: 40 }, { id: 'z', macro: 'boh', voce: 'a', importo: 5, giorno: 1 }, { id: 'q', macro: 'needs', voce: 'a', importo: -3, giorno: 1 }];
+  const r = L.importaStato(d);
+  assert.deepEqual(r.usoVoci, { 'needs/x': 3 });
+  assert.equal(r.ricorrenti.length, 1);
+  assert.deepEqual([r.ricorrenti[0].importo, r.ricorrenti[0].giorno], [12.5, 31]);
+  const vecchio = L.importaStato(L.copiaProfonda(L.STATO_DEFAULT));
+  assert.deepEqual([vecchio.usoVoci, vecchio.ricorrenti], [{}, []]);
+});
