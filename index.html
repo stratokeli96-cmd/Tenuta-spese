@@ -1959,6 +1959,11 @@ table.data tbody tr { transition: background var(--t-fast); }
         <input type="number" inputmode="decimal" step="0.01" min="0" id="qa-importo" placeholder="0.00" autocomplete="off" />
       </div>
 
+      <div class="form-group">
+        <label class="form-label">Nota</label>
+        <input type="text" id="qa-desc" placeholder="Di cosa si tratta? Es. Bolletta gas" autocomplete="off" maxlength="120" />
+      </div>
+
       <div id="qa-rapido">
         <label class="form-label" style="margin-bottom: 8px; display: block;">Tocca una voce per registrare</label>
         <div class="voci-chips" id="qa-freq"></div>
@@ -1977,15 +1982,11 @@ table.data tbody tr { transition: background var(--t-fast); }
         </div>
       </div>
 
-      <button class="btn btn-ghost" id="qa-dettagli-toggle" style="align-self:flex-start;">Data e nota</button>
+      <button class="btn btn-ghost" id="qa-dettagli-toggle" style="align-self:flex-start;">Cambia data</button>
       <div class="field-row" id="qa-dettagli" style="display:none;">
         <div class="form-group">
           <label class="form-label">Data</label>
           <input type="date" id="qa-data" />
-        </div>
-        <div class="form-group">
-          <label class="form-label">Descrizione (opzionale)</label>
-          <input type="text" id="qa-desc" placeholder="Es. Bolletta gas" />
         </div>
       </div>
 
@@ -2120,7 +2121,7 @@ table.data tbody tr { transition: background var(--t-fast); }
    in sw.js: serve a verificare da Impostazioni se il telefono ha
    scaricato l'ultima versione pubblicata.
    ============================================================ */
-const APP_VERSION = '2026.12.02a';
+const APP_VERSION = '2026.12.02b';
 const APP_BUILD_NOTE = 'Scontrini: lettura con Groq (gratuito, modello scelto da solo), OCR del telefono solo se Groq non risponde';
 
 /* ============================================================
