@@ -2066,7 +2066,7 @@ table.data tbody tr { transition: background var(--t-fast); }
    in sw.js: serve a verificare da Impostazioni se il telefono ha
    scaricato l'ultima versione pubblicata.
    ============================================================ */
-const APP_VERSION = '2026.12.01a';
+const APP_VERSION = '2026.12.01b';
 const APP_BUILD_NOTE = 'Scontrini: lettura con Groq (gratuito, modello scelto da solo), OCR del telefono solo se Groq non risponde';
 
 /* ============================================================
@@ -5803,7 +5803,7 @@ async function condividiBackup() {
   const file = new File([blob], nome, { type: 'application/json' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
-      await navigator.share({ files: [file], title: 'Backup Tenuta Spese' });
+      await navigator.share({ files: [file] });   // niente title/text: su iPhone Drive li salverebbe come un secondo file .txt
       backupFatto(nome);
       return;
     } catch (e) {
