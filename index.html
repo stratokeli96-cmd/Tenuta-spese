@@ -1169,6 +1169,26 @@ table.data tbody tr { transition: background var(--t-fast); }
   .scontrino-row { grid-template-columns: 1fr 120px 44px; margin-bottom: var(--sp-sm); }
   .scontrino-row .sr-prodotto { grid-column: auto; }
 }
+.sugg-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
+.sugg-badge { font-size:12px; padding:4px 10px; border-radius:999px; background:var(--bg-elev-2); color:var(--text-muted); }
+.sugg-badge.warn { color:var(--warning); box-shadow:0 0 0 1px var(--warning) inset; background:transparent; }
+.sugg-count { font-size:12px; color:var(--text-muted); }
+.sugg-macro { background:var(--bg-elev); border:1px solid var(--border); border-radius:14px; padding:12px 14px; margin-bottom:12px; }
+.sugg-macro-h { display:flex; align-items:center; gap:8px; margin-bottom:6px; font-size:15px; }
+.sugg-macro-h .dot { width:10px; height:10px; border-radius:50%; background:var(--c); }
+.sugg-macro-h .tot { margin-left:auto; color:var(--text-muted); font-size:13px; }
+.sugg-row { display:grid; grid-template-columns:1fr auto; gap:2px 12px; padding:9px 0; border-top:1px solid var(--border); align-items:center; }
+.sugg-row:first-of-type { border-top:0; }
+.sugg-nome { font-size:14px; overflow-wrap:anywhere; }
+.sugg-nome small { display:block; color:var(--text-dim); font-size:11px; margin-top:1px; }
+.sugg-val { text-align:right; display:flex; align-items:center; gap:8px; justify-content:flex-end; }
+.sugg-val strong { font-size:15px; font-variant-numeric:tabular-nums; }
+.sugg-chip { font-size:11px; padding:2px 7px; border-radius:999px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.sugg-chip.up { background:rgba(98,195,163,.15); color:var(--accent); }
+.sugg-chip.down { background:rgba(239,123,114,.15); color:var(--danger); }
+.sugg-chip.eq { background:var(--bg-elev-2); color:var(--text-dim); }
+.sugg-bar { grid-column:1 / -1; height:4px; border-radius:2px; background:var(--bg-elev-2); overflow:hidden; }
+.sugg-bar i { display:block; height:100%; background:var(--c); border-radius:2px; opacity:.85; }
 .scontrino-total {
   display: flex;
   justify-content: space-between;
@@ -1790,7 +1810,7 @@ table.data tbody tr { transition: background var(--t-fast); }
 
       <div class="widget" style="margin-bottom: var(--sp-lg);">
         <div class="section-title">Suggerimento dallo storico</div>
-        <p style="color: var(--text-muted); font-size: 12px; margin-bottom: 10px;">Calcola il costo medio mensile reale di ogni voce dai mesi chiusi (la finestra si allunga man mano che la storia cresce) e propone i budget interni di ogni macro. Le voci con il lucchetto e quelle senza storico restano ferme. Non cambia nulla finché non applichi.</p>
+        <p style="color: var(--text-muted); font-size: 12px; margin-bottom: 10px;">Propone i budget delle voci in base al costo medio reale dei mesi chiusi. Non cambia nulla finché non applichi.</p>
         <button class="btn btn-secondary" id="btn-suggerimento">Calcola suggerimento</button>
         <div id="suggerimento-corpo" style="margin-top: 12px;"></div>
       </div>
@@ -2077,7 +2097,7 @@ table.data tbody tr { transition: background var(--t-fast); }
    in sw.js: serve a verificare da Impostazioni se il telefono ha
    scaricato l'ultima versione pubblicata.
    ============================================================ */
-const APP_VERSION = '2026.12.01c';
+const APP_VERSION = '2026.12.01d';
 const APP_BUILD_NOTE = 'Scontrini: lettura con Groq (gratuito, modello scelto da solo), OCR del telefono solo se Groq non risponde';
 
 /* ============================================================
@@ -5670,21 +5690,30 @@ document.getElementById('btn-suggerimento').addEventListener('click', async () =
   });
   suggerimento = { proposte };
   const cambia = IDS_MACRO.some(id => stato.macros[id].voci.some(v => proposte[id][v.id] !== v.budget));
-  box.innerHTML = `<p style="font-size:12px; color:${mesi < 6 ? 'var(--warning)' : 'var(--text-muted)'}; margin-bottom:10px;">Basato su ${mesi} ${mesi === 1 ? 'mese chiuso' : 'mesi chiusi'}${mesi < 6 ? ': poca storia, il suggerimento sarà più preciso con il tempo' : ''}.</p>`
+  const nCambi = IDS_MACRO.reduce((a, id) => a + stato.macros[id].voci.filter(v => proposte[id][v.id] !== v.budget).length, 0);
+  box.innerHTML = `
+    <div class="sugg-head">
+      <span class="sugg-badge ${mesi < 6 ? 'warn' : ''}" title="${mesi < 6 ? 'Poca storia: il suggerimento sarà più preciso con il tempo' : ''}">Basato su ${mesi} ${mesi === 1 ? 'mese' : 'mesi'}</span>
+      <span class="sugg-count">${nCambi ? nCambi + (nCambi === 1 ? ' voce cambia' : ' voci cambiano') : 'nessuna modifica'}</span>
+    </div>`
     + IDS_MACRO.map(id => {
       const m = stato.macros[id];
-      return `<div style="margin-bottom:14px;"><div style="font-weight:600; margin-bottom:6px;">${escapeHtml(m.nome)} · ${fmt(m.budget)}</div>`
+      return `<div class="sugg-macro" style="--c:${MACRO_COLOR[id]};">
+        <div class="sugg-macro-h"><span class="dot"></span><strong>${escapeHtml(m.nome)}</strong><span class="tot num">${fmtRound(m.budget)}</span></div>`
         + m.voci.map(v => {
           const med = medie[id + '/' + v.id];
-          const fisso = v.bloccata ? '🔒 ' : (med ? '' : '· nessuno storico ');
-          return `<div style="display:grid; grid-template-columns:1fr auto auto auto; gap:10px; font-size:13px; padding:3px 0;">
-            <span>${v.bloccata ? '🔒 ' : ''}${escapeHtml(v.nome)}${!v.bloccata && !med ? ' <span style="color:var(--text-dim);">(nessuno storico)</span>' : ''}</span>
-            <span class="num" style="color:var(--text-muted);">${fmt(v.budget)}</span>
-            <span class="num" style="color:var(--text-muted);">${med ? 'media ' + fmt(med) : '—'}</span>
-            <span class="num"><strong>${fmt(proposte[id][v.id])}</strong></span></div>`;
+          const nuovo = proposte[id][v.id], diff = nuovo - v.budget;
+          const sub = v.bloccata ? '🔒 bloccata' : (med ? 'media ' + fmtRound(med) + ' / mese' : 'nessuno storico');
+          const chip = diff === 0 ? '<span class="sugg-chip eq">invariata</span>'
+            : `<span class="sugg-chip ${diff > 0 ? 'up' : 'down'}">${diff > 0 ? '▲ +' : '▼ −'}${fmtRound(Math.abs(diff))}</span>`;
+          const pct = m.budget > 0 ? Math.min(100, Math.round(nuovo / m.budget * 100)) : 0;
+          return `<div class="sugg-row">
+            <div class="sugg-nome">${escapeHtml(v.nome)}<small>${sub}</small></div>
+            <div class="sugg-val">${chip}<strong>${fmtRound(nuovo)}</strong></div>
+            <div class="sugg-bar"><i style="width:${pct}%"></i></div></div>`;
         }).join('') + '</div>';
     }).join('')
-    + (cambia ? '<button class="btn btn-primary" id="btn-applica-suggerimento">Applica suggerimento</button>' : '<p style="font-size:13px; color:var(--text-muted);">I budget attuali coincidono già con il suggerimento.</p>');
+    + (nCambi ? '<button class="btn btn-primary" id="btn-applica-suggerimento" style="width:100%;">Applica suggerimento</button>' : '');
   const ap = document.getElementById('btn-applica-suggerimento');
   if (ap) ap.addEventListener('click', () => {
     IDS_MACRO.forEach(id => {
