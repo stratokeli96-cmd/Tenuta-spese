@@ -1959,13 +1959,8 @@ table.data tbody tr { transition: background var(--t-fast); }
         <input type="number" inputmode="decimal" step="0.01" min="0" id="qa-importo" placeholder="0.00" autocomplete="off" />
       </div>
 
-      <div class="form-group">
-        <label class="form-label">Nota</label>
-        <input type="text" id="qa-desc" placeholder="Di cosa si tratta? Es. Bolletta gas" autocomplete="off" maxlength="120" />
-      </div>
-
       <div id="qa-rapido">
-        <label class="form-label" style="margin-bottom: 8px; display: block;">Tocca una voce per registrare</label>
+        <label class="form-label" style="margin-bottom: 8px; display: block;">Scegli la voce</label>
         <div class="voci-chips" id="qa-freq"></div>
         <button class="btn btn-ghost" id="qa-altre" style="margin-top: 8px;">Altre voci…</button>
       </div>
@@ -1982,6 +1977,11 @@ table.data tbody tr { transition: background var(--t-fast); }
         </div>
       </div>
 
+      <div class="form-group">
+        <label class="form-label">Nota</label>
+        <input type="text" id="qa-desc" placeholder="Di cosa si tratta? Es. Bolletta gas" autocomplete="off" maxlength="120" />
+      </div>
+
       <button class="btn btn-ghost" id="qa-dettagli-toggle" style="align-self:flex-start;">Cambia data</button>
       <div class="field-row" id="qa-dettagli" style="display:none;">
         <div class="form-group">
@@ -1992,7 +1992,7 @@ table.data tbody tr { transition: background var(--t-fast); }
 
       <div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: var(--sp-sm);">
         <button class="btn btn-secondary" id="qa-cancel">Annulla</button>
-        <button class="btn btn-primary" id="qa-save" style="display:none;">Registra</button>
+        <button class="btn btn-primary" id="qa-save">Registra</button>
       </div>
     </div>
   </div>
@@ -2121,7 +2121,7 @@ table.data tbody tr { transition: background var(--t-fast); }
    in sw.js: serve a verificare da Impostazioni se il telefono ha
    scaricato l'ultima versione pubblicata.
    ============================================================ */
-const APP_VERSION = '2026.12.02b';
+const APP_VERSION = '2026.12.02c';
 const APP_BUILD_NOTE = 'Scontrini: lettura con Groq (gratuito, modello scelto da solo), OCR del telefono solo se Groq non risponde';
 
 /* ============================================================
@@ -2445,7 +2445,6 @@ function chiudiQuickAdd() {
 function impostaQuickAddAvanzato(on) {
   document.getElementById('qa-rapido').style.display = on ? 'none' : '';
   const av = document.getElementById('qa-avanzato'); av.style.display = on ? 'flex' : 'none';
-  document.getElementById('qa-save').style.display = on ? '' : 'none';
 }
 function renderQuickAddFrequenti() {
   const wrap = document.getElementById('qa-freq');
@@ -2453,10 +2452,14 @@ function renderQuickAddFrequenti() {
     const voce = stato.macros[f.macro].voci.find(v => v.id === f.voce);
     return `<button class="voci-chip" data-macro="${escapeHtml(f.macro)}" data-voce="${escapeHtml(f.voce)}"><span class="dot" style="display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; background:${MACRO_COLOR[f.macro]};"></span>${escapeHtml(voce ? voce.nome : f.voce)}</button>`;
   }).join('');
-  wrap.querySelectorAll('.voci-chip').forEach(c => c.addEventListener('click', () => {
-    qaState.macro = c.dataset.macro; qaState.voce = c.dataset.voce;
-    salvaQuickAdd();
-  }));
+  wrap.querySelectorAll('.voci-chip').forEach(c => {
+    c.classList.toggle('active', qaState.macro === c.dataset.macro && qaState.voce === c.dataset.voce);
+    c.addEventListener('click', () => {
+      qaState.macro = c.dataset.macro; qaState.voce = c.dataset.voce;
+      renderQuickAddFrequenti();
+      document.getElementById('qa-desc').focus();
+    });
+  });
 }
 document.getElementById('qa-altre').addEventListener('click', () => { impostaQuickAddAvanzato(true); renderQuickAddMacro(); renderQuickAddVoci(); });
 document.getElementById('qa-dettagli-toggle').addEventListener('click', () => {
@@ -2501,6 +2504,7 @@ document.querySelectorAll('#qa-macro button').forEach(b => {
 });
 
 document.getElementById('qa-save').addEventListener('click', () => salvaQuickAdd());
+['qa-importo', 'qa-desc'].forEach(id => document.getElementById(id).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); salvaQuickAdd(); } }));
 
 function salvaQuickAdd() {
   const importo = parseFloat(document.getElementById('qa-importo').value);
